@@ -56,7 +56,7 @@ function App() {
       return await runAction(action, payload);
     } catch (e) {
       const errMsg = e.message ? e.message.toLowerCase() : "";
-      if (errMsg.includes("quota exceeded") || errMsg.includes("429") || errMsg.includes("rate limits")) {
+      if (errMsg.includes("ai_busy") || errMsg.includes("high demand") || errMsg.includes("quota exceeded") || errMsg.includes("429") || errMsg.includes("503") || errMsg.includes("rate limits")) {
         alertMsg("앗! 지금 AI 편집장님이 다른 친구들 글을 보느라 너무 바빠요! 1분만 기다렸다가 다시 눌러볼까요? ⏳");
       } else if (/permission/i.test(e.message || '')) {
         alertMsg("권한이 없어요. 로그아웃했다가 다시 로그인해줘.");

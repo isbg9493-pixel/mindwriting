@@ -234,27 +234,50 @@ function deleteStudentAccount(p) {
 }
 
 /* ═════════════════════ Gemini (기존 그대로) ═════════════════════ */
+/**
+ * Gemini 호출 — 붐빌 때 견디도록 (2026-12 보강)
+ *  - 503(붐빔)·429(한도)·500이면 잠깐 쉬었다가 다시 시도
+ *  - 그래도 안 되면 다음 모델로 넘어감. 없는 모델(404)은 건너뜀
+ *  - 모델은 스크립트 속성 GEMINI_MODEL(첫 번째), GEMINI_FALLBACK(쉼표로 여러 개)으로 바꿀 수 있음
+ */
+const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const GEMINI_DEFAULT_FALLBACK = 'gemini-3.5-flash-lite,gemini-3.1-flash-lite';
+
 function callGemini(promptText) {
   const apiKey = prop_('GEMINI_API_KEY');
   if (!apiKey) throw new Error("API 키가 설정되지 않았습니다. 스크립트 속성을 확인하세요.");
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + apiKey;
   const safePrompt = promptText ? String(promptText).trim() : "";
   if (safePrompt.length === 0) throw new Error("AI에게 보낼 내용이 비어있습니다.");
-  const payload = { contents: [{ role: 'user', parts: [{ text: safePrompt }] }], generationConfig: { responseMimeType: 'application/json' } };
-  const options = { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true };
-  try {
-    Utilities.sleep(Math.floor(Math.random() * 1500) + 300);
-    const response = UrlFetchApp.fetch(url, options);
-    const responseText = response.getContentText();
-    const result = JSON.parse(responseText);
-    if (response.getResponseCode() !== 200 || result.error) throw new Error(result.error ? result.error.message : responseText);
-    let rawText = result.candidates[0].content.parts[0].text;
-    rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-    return JSON.parse(rawText);
-  } catch (e) {
-    console.error("Gemini API Error Details:", e);
-    throw new Error("AI 처리 중 오류가 발생했습니다: " + e.message);
+
+  const models = [prop_('GEMINI_MODEL') || GEMINI_DEFAULT_MODEL]
+    .concat((prop_('GEMINI_FALLBACK') || GEMINI_DEFAULT_FALLBACK).split(',').map(m => m.trim()).filter(Boolean));
+  const payload = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: safePrompt }] }], generationConfig: { responseMimeType: 'application/json' } });
+  const started = Date.now();
+  let lastErr = '';
+
+  for (let m = 0; m < models.length; m++) {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + models[m] + ':generateContent?key=' + apiKey;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (Date.now() - started > 45000) break;                       // 화면이 너무 오래 기다리지 않게
+      const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: payload, muteHttpExceptions: true });
+      const code = res.getResponseCode(), body = res.getContentText();
+      if (code === 200) {
+        try {
+          const result = JSON.parse(body);
+          let rawText = result.candidates[0].content.parts[0].text;
+          rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+          return JSON.parse(rawText);
+        } catch (e) { lastErr = 'AI 답을 읽지 못했어요'; break; }      // 모양이 이상하면 다음 모델로
+      }
+      lastErr = code + ' ' + body.slice(0, 160);
+      console.warn('Gemini ' + models[m] + ' 실패', lastErr);
+      if (code === 404 || code === 400 || code === 403) break;        // 없는 모델·잘못된 요청 → 다음 모델
+      if (code === 503 || code === 429 || code >= 500) { Utilities.sleep(1000 * Math.pow(2, attempt) + Math.floor(Math.random() * 500)); continue; }
+      break;
+    }
   }
+  if (/429|quota|rate/i.test(lastErr)) throw new Error("AI_BUSY: 사용량 한도 (" + lastErr.slice(0, 60) + ")");
+  throw new Error("AI_BUSY: AI가 지금 붐벼요 (" + lastErr.slice(0, 60) + ")");
 }
 
 const FEEDBACK_CRITERIA = {
