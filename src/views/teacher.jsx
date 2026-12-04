@@ -918,6 +918,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                                         <span className="text-sm text-gray-800">{w.feedback.weaknesses || ''}</span>
                                       </div>
                                     </div>
+                                    {w.feedback.sentenceTip && w.feedback.sentenceTip.quote && <p className="text-xs text-gray-600 mt-2">✏️ AI가 고른 문장: "{w.feedback.sentenceTip.quote}" → {w.feedback.sentenceTip.question}</p>}
                                   </div>
                                 )}
 

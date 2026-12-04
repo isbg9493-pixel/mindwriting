@@ -83,7 +83,7 @@ def gas(body):
         setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', out['score'])
         return out
     if a == 'generateFeedback':
-        return {'strengths': '솔직해서 좋아', 'weaknesses': '조금 더 자세히', 'questions': '왜 그랬을까?', 'guidelines': '예를 하나 넣어봐'}
+        return {'strengths': '솔직해서 좋아', 'weaknesses': '조금 더 자세히', 'questions': '왜 그랬을까?', 'guidelines': '예를 하나 넣어봐', 'sentenceTip': {'quote': '나는 속상했다.', 'question': '왜 속상했는지 까닭을 이어 써 볼까?'}}
     raise Exception('unknown ' + a)
 
 ERR = []
@@ -141,8 +141,39 @@ async def main():
         await st.get_by_text('멋진 글을 제출했어!').wait_for()
         w = TREE['years']['2026']['writings']['s01']; assert len(w) == 2, w
         assert TREE['years']['2026']['writeIdx']['s01'][TODAY]['geulttong']
-        # 같은 종류 두 번 제출 막기
         print('학생 흐름 OK')
+
+        # 새 비계: 나의 일기 (생각 꺼내기 → 문단 쓰기 → 점검 → 모으기 → AI → 고쳐 쓰기)
+        await st.get_by_role('button', name='📖 나의 일기').click()
+        await st.get_by_text('1단계: 생각 꺼내기').wait_for()
+        assert await st.get_by_text('예: 피구 경기').count() == 0, '예시가 남아 있음'
+        ins = st.get_by_placeholder('떠오르는 생각을 적어 봐')
+        for i, t in enumerate(['체육 시간 피구', '억울함', '침착하게']): await ins.nth(i).fill(t)
+        await st.get_by_text('🧭 막히면 보기').first.click()
+        await st.get_by_text('처음 혼자 버스를 탄 날', exact=False).first.wait_for()
+        await st.screenshot(path=f'{SHOTS}/s-plan.png', full_page=True)
+        await st.get_by_text('✍️ 다음: 문단 쓰기').click()
+        tas = st.locator('textarea')
+        await tas.nth(0).fill('오늘 체육 시간에 피구를 했다. 나는 공을 맞았다.')
+        await tas.nth(1).click()
+        await st.get_by_role('button', name='그 순간').click()
+        await tas.nth(1).type('나는 너무 억울했다. 공이 선 밖에서 날아왔기 때문이다. 얼굴이 화끈거렸다.')
+        await tas.nth(2).fill('이 일을 겪으며 화가 나도 침착하게 말해야겠다고 생각했다. 다음에는 선생님께 차분히 말씀드릴 것이다. 그러면 더 잘 해결될 것이다.')
+        await st.get_by_text('문장이 2개야').first.wait_for()
+        v = await tas.nth(1).input_value(); assert v.startswith('그 순간 나는'), v
+        await st.screenshot(path=f'{SHOTS}/s-compose.png', full_page=True)
+        await st.get_by_text('🔍 다음: 스스로 점검').click()
+        for cb in await st.locator('input[type=checkbox]').all(): await cb.check()
+        await st.get_by_text('📑 한 편의 글로 모으기').click()
+        full = await st.locator('textarea').input_value()
+        assert full.count('\n\n') == 2, full
+        await st.get_by_text('✨ AI 피드백 받기').click()
+        await st.get_by_text('이 문장을 다듬어 볼까?').wait_for()
+        await st.locator('textarea').fill(full.replace('나는 공을 맞았다.', '나는 공을 맞아서 밖으로 나갔다.'))
+        await st.get_by_text('✅ 최종 제출하기').click()
+        await st.get_by_text('멋진 글을 제출했어!').wait_for()
+        assert TREE['years']['2026']['writeIdx']['s01'][TODAY]['diary']
+        print('새 비계 일기 흐름 OK')
 
         # 새로고침해도 로그인 유지
         await st.reload(); await st.get_by_text('어떤 글을 써볼까?').wait_for()
@@ -164,12 +195,12 @@ async def main():
         await te.screenshot(path=f'{SHOTS}/t-moods.png')
         await te.get_by_role('button', name='글 모아보기 (스플릿 뷰)').click()
         await te.get_by_role('button', name='김하늘').click()
-        await te.get_by_text('+ 이 글에 댓글 달기').click()
+        await te.get_by_text('+ 이 글에 댓글 달기').first.click()
         await te.locator('textarea').fill('열 권 응원해!')
         await te.get_by_role('button', name='댓글 저장').click()
         await te.wait_for_timeout(300)
-        wid = [k for k, v in TREE['years']['2026']['writings']['s01'].items() if v.get('type') == 'geulttong'][0]
-        assert TREE['years']['2026']['writings']['s01'][wid]['teacherComment'] == '열 권 응원해!'
+        assert any(v.get('teacherComment') == '열 권 응원해!' for v in TREE['years']['2026']['writings']['s01'].values())
+        await te.get_by_text('AI가 고른 문장').first.wait_for()
         print('선생님 댓글 OK')
 
         # 학생이 댓글 확인 + 답글

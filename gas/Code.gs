@@ -265,13 +265,19 @@ const FEEDBACK_CRITERIA = {
   persuasive: "주장이 분명한지, 그 주장을 뒷받침하는 근거가 2가지 이상 타당하게 제시됐는지, 반대 의견이나 예상 반론을 고려했는지",
   bookReport: "줄거리를 나열하는 데 그치지 않고 자기만의 생각과 느낌이 잘 드러났는지, 인상 깊은 장면과 그 이유가 구체적인지"
 };
+/** 모든 글 종류에 공통으로 보는 기준 (2026-12 추가: 문해력·문장력·구조) */
+const COMMON_CRITERIA = "문단마다 중심 문장과 이를 뒷받침하는 문장이 있는지, 문단과 문단이 이어주는 말로 자연스럽게 이어지는지, 너무 길거나 주어와 서술어가 어울리지 않는 문장은 없는지";
+
 function generateFeedback(type, title, text) {
   const criteria = FEEDBACK_CRITERIA[type] || FEEDBACK_CRITERIA.geulttong;
-  const prompt = `학생이 작성한 [${title}] 초안입니다. 초등학생 눈높이에 맞춰 친절하고 다정한 "~거야, ~해봐" 어투로 피드백해주세요.
-  이 글의 종류(${title})에서 특히 중요한 다음 기준을 중심으로 살펴봐주세요: ${criteria}
-  다음 JSON 형태로만 엄격하게 답하세요:
-  {"strengths": "칭찬할 점 1~2문장", "weaknesses": "아쉬운 점 1~2문장", "questions": "생각을 확장시킬 수 있는 질문 1개", "guidelines": "어떻게 고치면 좋을지 구체적인 가이드 1~2문장"}
-  글 내용: ${String(text || '').slice(0, 6000)}`;
+  const common = type === 'geulttong' ? '' : '\n  그리고 공통 기준도 함께 봐주세요: ' + COMMON_CRITERIA;
+  const prompt = '학생이 작성한 [' + title + '] 초안입니다. 초등학교 5학년 눈높이에 맞춰 친절하고 다정한 "~거야, ~해봐" 어투로 피드백해주세요.' +
+    '\n  이 글의 종류(' + title + ')에서 특히 중요한 다음 기준을 중심으로 살펴봐주세요: ' + criteria + common +
+    '\n  중요: 학생 글을 대신 고쳐 쓰거나 완성된 문장을 제시하지 마세요. 학생이 스스로 생각해서 고치도록 질문과 방향만 주세요.' +
+    '\n  sentenceTip에는 학생 글에서 고치면 좋을 문장 하나를 글자 그대로 옮기고(quote), 그 문장을 어떻게 다듬을지 스스로 생각하게 하는 질문 하나(question)를 적어주세요.' +
+    '\n  다음 JSON 형태로만 엄격하게 답하세요:' +
+    '\n  {"strengths": "칭찬할 점 1~2문장", "weaknesses": "아쉬운 점 1~2문장", "questions": "생각을 확장시킬 수 있는 질문 1개", "guidelines": "어떻게 고치면 좋을지 방향 1~2문장 (완성 문장 제시 금지)", "sentenceTip": {"quote": "학생 글의 문장 그대로", "question": "그 문장을 다듬도록 돕는 질문"}}' +
+    '\n  글 내용: ' + String(text || '').slice(0, 6000);
   return callGemini(prompt);
 }
 
