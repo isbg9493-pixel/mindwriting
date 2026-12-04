@@ -1,0 +1,281 @@
+/* 마음 쑥쑥 글쓰기 — 앱 뼈대 (원본 index.html의 App을 옮김)
+ * 원본과 바뀐 점: 서버 호출(callAPI)이 lib/api.js를 거친다, 새로고침해도 로그인이 유지된다,
+ * 선생님은 학년도를 골라 볼 수 있다. 화면 흐름(감정 → 어휘 → 독해 → 글쓰기)은 그대로다. */
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { THEMES, WRITING_TYPES, fmtDate } from './lib/constants.js';
+import { NotificationBell } from './components/common.jsx';
+import { ForcePasswordChange, LoginView } from './views/auth.jsx';
+import { MoodCheckIn } from './views/mood.jsx';
+import { StudentMenu } from './views/student.jsx';
+import { WritingArea, WritingDetailView, StudentWritingsBrowse } from './views/writing.jsx';
+import { VocabStudy, ReadingStudy } from './views/study.jsx';
+import { TeacherDashboard } from './views/teacher.jsx';
+import { runAction, setSession, clearSession, loadMeta, getViewYear, setViewYear, getMeta } from './lib/api.js';
+import { CONFIG_OK, login as fbLogin, logout as fbLogout, watchAuth, whoAmI, fbGet } from './lib/firebase.js';
+
+function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [theme, setTheme] = useState('mint');
+  const [view, setView] = useState('boot');
+  const [viewYear, setViewYearState] = useState(null);
+  const [alertText, setAlertText] = useState('');
+  const [alertClickHandler, setAlertClickHandler] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+  
+  const [teacherSettings, setTeacherSettings] = useState({ topic: '', tips: '' });
+  const [selectedWritingType, setSelectedWritingType] = useState(null);
+  const [todayMoodComment, setTodayMoodComment] = useState('');
+  const [todayMoodCommentSeen, setTodayMoodCommentSeen] = useState(true);
+  const [todayMoodStudentReply, setTodayMoodStudentReply] = useState('');
+  const [todayMoodCommentAt, setTodayMoodCommentAt] = useState('');
+  const [viewingWriting, setViewingWriting] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [forcedStep, setForcedStep] = useState(false); // 🆕 감정체크 후 어휘→독해 강제 진행 모드
+  
+  const getLocalToday = () => fmtDate(new Date());
+  const today = getLocalToday();
+  const th = THEMES[theme] || THEMES['mint'];
+
+  // 🆕 onClick을 함께 넘기면 토스트를 눌렀을 때 그 동작이 실행돼요
+  const alertMsg = (msg, onClick) => {
+    setAlertText(msg);
+    setAlertClickHandler(() => onClick || null);
+    setTimeout(() => { setAlertText(''); setAlertClickHandler(null); }, 5000);
+  };
+
+  const handleAlertClick = () => {
+    if (alertClickHandler) alertClickHandler();
+    setAlertText('');
+    setAlertClickHandler(null);
+  };
+
+  const callAPI = async (action, payload) => {
+    setIsLoading(true);
+    try {
+      return await runAction(action, payload);
+    } catch (e) {
+      const errMsg = e.message ? e.message.toLowerCase() : "";
+      if (errMsg.includes("quota exceeded") || errMsg.includes("429") || errMsg.includes("rate limits")) {
+        alertMsg("앗! 지금 AI 편집장님이 다른 친구들 글을 보느라 너무 바빠요! 1분만 기다렸다가 다시 눌러볼까요? ⏳");
+      } else if (/permission/i.test(e.message || '')) {
+        alertMsg("권한이 없어요. 로그아웃했다가 다시 로그인해줘.");
+      } else {
+        alertMsg("통신 에러: " + e.message);
+      }
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 🆕 감정체크 등을 마친 뒤, 이미 알고 있는 어휘/독해 완료 여부로 다음 화면을 결정 (API 재호출 없음)
+  const routeFromStatus = (vocabStatus, readingStatus) => {
+    if (!(vocabStatus && vocabStatus.completed)) {
+      setForcedStep(true);
+      setView('vocab');
+      return;
+    }
+    if (!(readingStatus && readingStatus.completed)) {
+      setForcedStep(true);
+      setView('reading');
+      return;
+    }
+    goStudentMenu();
+  };
+
+  // 🆕 로그인 직후 필요한 데이터를 받아와서 화면을 결정 (강제 비번 변경을 마친 뒤에도 재사용)
+  const proceedAfterLogin = async (uid) => {
+    // 기존엔 checkTodayStatus → getSettings → getVocabStatus → getReadingStatus로 최대 4번 왕복했는데,
+    // 로그인 직후 필요한 데이터를 서버에서 한 번에 묶어서 받아옴 (왕복 1회)
+    const bundle = await callAPI('getLoginBundle', { userId: uid, date: today });
+    if (bundle) {
+      if (bundle.settings) setTeacherSettings(bundle.settings);
+      const status = bundle.status;
+
+      if (status && status.hasMood) {
+        setTodayMoodComment(status.moodComment || '');
+        setTodayMoodCommentSeen(status.moodCommentSeen !== false);
+        setTodayMoodStudentReply(status.moodStudentReply || '');
+        setTodayMoodCommentAt(status.moodCommentAt || '');
+        routeFromStatus(bundle.vocabStatus, bundle.readingStatus);
+      } else {
+        setTodayMoodComment('');
+        setTodayMoodCommentSeen(true);
+        setTodayMoodStudentReply('');
+        setView('mood');
+      }
+    }
+  };
+
+  /* GAS가 확인해 준 입장권(token)으로 Firebase에 들어간다 */
+  const enter = async (res) => {
+    if (!res) return null;
+    try { await fbLogin(res.token); } catch (e) { alertMsg('로그인 연결에 실패했어: ' + e.message); return null; }
+    setSession(await whoAmI());
+    return res.user;
+  };
+  const enterTeacher = async () => {
+    await loadMeta();
+    setViewYearState(getViewYear());
+    setView('teacherDash');
+  };
+
+  /* 새로고침해도 로그인 유지 */
+  useEffect(() => {
+    if (!CONFIG_OK) { setView('noconfig'); return; }
+    const off = watchAuth(async (u) => {
+      off();
+      if (!u) { setView('login'); return; }
+      try {
+        const me = await whoAmI();
+        setSession(me);
+        if (me.role === 'teacher') { setCurrentUser({ id: 'teacher', role: 'teacher', name: '선생님' }); await enterTeacher(); return; }
+        const prof = (await fbGet('years/' + me.y + '/students/' + me.sid)) || {};
+        setCurrentUser({ id: me.sid, role: 'student', name: prof.name || '' });
+        if (prof.mustChange) { setView('forcePasswordChange'); return; }
+        await proceedAfterLogin(me.sid);
+      } catch (e) { await fbLogout(); setView('login'); }
+    });
+  }, []);
+
+  const handleAuth = async (id, pw, isLogin, isTeacher, name) => {
+    if (isTeacher) {
+      const res = await enter(await callAPI('login', { id: 'teacher', pw: pw.trim(), isTeacher: true }));
+      if (res) { setCurrentUser(res); await enterTeacher(); }
+      return;
+    }
+
+    if (isLogin) {
+      const res = await enter(await callAPI('login', { id: id.trim(), pw: pw.trim(), isTeacher: false }));
+      if (res) {
+        setCurrentUser(res);
+        // 🆕 선생님이 비밀번호를 초기화한 계정이면, 다른 화면으로 못 가고 바로 비번 변경 화면으로
+        if (res.mustChangePassword) {
+          setView('forcePasswordChange');
+          return;
+        }
+        await proceedAfterLogin(res.id);
+      }
+    } else {
+      const res = await enter(await callAPI('register', { id: id.trim(), pw: pw.trim(), name: name.trim() }));
+      if (res) {
+        setCurrentUser(res);
+        const setRes = await callAPI('getSettings', {});
+        if (setRes) setTeacherSettings(setRes);
+        alertMsg("가입 성공! 환영해!");
+        setView('mood');
+      }
+    }
+
+  };
+
+  const logout = async () => { await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setView('login'); };
+  const changeViewYear = (y) => { setViewYear(y); setViewYearState(String(y)); };
+
+  const goStudentMenu = async () => {
+     setForcedStep(false);
+     setView('studentMenu');
+     const setRes = await callAPI('getSettings', {});
+     if (setRes) setTeacherSettings(setRes);
+  };
+
+  // 🆕 감정체크 완료 후: 오늘 어휘 → 독해가 안 끝났으면 순서대로 강제 이동, 다 됐으면 학생 메뉴로
+  // 어휘/독해 완료 여부를 한 번의 요청으로 같이 받아옴 (왕복 2회 → 1회)
+  const routeAfterMood = async (uid) => {
+    const bundle = await callAPI('getVocabReadingStatus', { userId: uid, date: today });
+    routeFromStatus(bundle && bundle.vocabStatus, bundle && bundle.readingStatus);
+  };
+
+  // 🆕 강제 모드에서 어휘 학습을 마쳤을 때: 독해가 안 끝났으면 독해로, 끝났으면 메뉴로
+  const handleVocabDone = async () => {
+    const readingStatus = await callAPI('getReadingStatus', { userId: currentUser.id, date: today });
+    if (readingStatus && readingStatus.completed) {
+      goStudentMenu();
+    } else {
+      setView('reading');
+    }
+  };
+
+  // 🆕 강제 모드에서 독해 학습까지 마쳤을 때: 학생 메뉴로
+  const handleReadingDone = () => {
+    goStudentMenu();
+  };
+
+  return (
+    <div className={`min-h-screen transition-colors duration-500 ${th.bg} ${th.text} pb-20 relative`}>
+      <header className="relative z-50 p-4 flex justify-between items-center max-w-5xl mx-auto bg-white/70 backdrop-blur-md rounded-b-3xl shadow-sm border-b border-gray-200 mb-6">
+        <div className="flex items-center gap-2">
+          <span className="text-2xl">🌱</span>
+          <h1 className="text-2xl font-bold tracking-tight">마음 쑥쑥 글쓰기</h1>
+          {currentUser && currentUser.role === 'teacher' && viewYear && <span className="text-xs font-bold bg-white border border-gray-200 text-gray-500 px-2 py-1 rounded-full">{viewYear}학년도</span>}
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="flex gap-2 bg-white p-2 rounded-full shadow-md border border-gray-200">
+            {Object.keys(THEMES).map(t => (
+              <button key={t} type="button" onClick={() => setTheme(t)} className={`w-8 h-8 rounded-full border-2 ${theme === t ? 'border-gray-800 scale-110 shadow-inner' : 'border-transparent'} ${THEMES[t].btn} transition-all cursor-pointer hover:scale-110`} />
+            ))}
+          </div>
+          {currentUser && <NotificationBell items={notifications} th={th} />}
+          {currentUser && (
+            <button type="button" onClick={logout} className="flex items-center gap-1.5 text-sm font-bold bg-white px-5 py-2.5 rounded-xl shadow-md border border-gray-200 hover:bg-gray-100 transition-all text-gray-800">
+              🏃 로그아웃
+            </button>
+          )}
+        </div>
+      </header>
+
+      {alertText && (
+        <div
+          onClick={alertClickHandler ? handleAlertClick : undefined}
+          className={`fixed top-24 left-1/2 transform -translate-x-1/2 z-[999999] bg-gray-900 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-2 animate-fade-in text-center break-words max-w-[90%] ${alertClickHandler ? 'cursor-pointer hover:bg-gray-800' : ''}`}
+        >
+          🚨 {alertText}
+          {alertClickHandler && <span className="font-bold underline whitespace-nowrap ml-1">보러가기 →</span>}
+        </div>
+      )}
+      
+      {isLoading && (
+        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-[999999] bg-white text-indigo-600 font-bold px-6 py-2 rounded-full shadow-lg border border-indigo-100 flex items-center gap-2 animate-bounce">
+          ⏳ 잠시만 기다려주세요...
+        </div>
+      )}
+
+      <main className="max-w-5xl mx-auto p-4 relative z-10">
+        {view === 'boot' && <div className="max-w-md mx-auto mt-16 text-center text-gray-400 font-bold animate-pulse">불러오는 중... 🌱</div>}
+        {view === 'noconfig' && <div className="max-w-md mx-auto mt-16 p-8 bg-white rounded-3xl shadow-xl text-center"><p className="text-xl font-bold mb-2">설정이 필요해요</p><p className="text-gray-500">config.js에 Firebase와 GAS 주소를 넣어 주세요. (README 참고)</p></div>}
+        {view === 'login' && <LoginView onAuth={handleAuth} th={th} />}
+        {view === 'forcePasswordChange' && <ForcePasswordChange userId={currentUser.id} callAPI={callAPI} th={th} onDone={() => proceedAfterLogin(currentUser.id)} />}
+        {view === 'mood' && <MoodCheckIn userId={currentUser.id} today={today} onComplete={async (data) => { await callAPI('saveMood', data); await routeAfterMood(currentUser.id); }} th={th} />}
+        {view === 'studentMenu' && (
+          <StudentMenu
+            userId={currentUser.id}
+            today={today}
+            callAPI={callAPI}
+            alertMsg={alertMsg}
+            moodComment={todayMoodComment}
+            moodCommentSeen={todayMoodCommentSeen}
+            moodStudentReply={todayMoodStudentReply}
+            moodCommentAt={todayMoodCommentAt}
+            onMoodCommentSeen={() => setTodayMoodCommentSeen(true)}
+            onMoodReplySaved={(reply) => setTodayMoodStudentReply(reply)}
+            onSelect={(type) => { setSelectedWritingType(type); setView('writing'); }}
+            onViewWriting={(writing) => { setViewingWriting(writing); setView('viewWriting'); }}
+            onBrowsePast={() => setView('myWritingsBrowse')}
+            onOpenVocab={() => { setForcedStep(false); setView('vocab'); }}
+            onOpenReading={() => { setForcedStep(false); setView('reading'); }}
+            onNotifications={setNotifications}
+            th={th}
+          />
+        )}
+        {view === 'writing' && <WritingArea type={selectedWritingType} userId={currentUser.id} today={today} teacherSettings={teacherSettings} callAPI={callAPI} onComplete={async (data) => { const res = await callAPI('saveWriting', data); if (res) { goStudentMenu(); alertMsg("멋진 글을 제출했어! 내일 또 만나자!"); } }} onBack={goStudentMenu} th={th} />}
+        {view === 'viewWriting' && <WritingDetailView writing={viewingWriting} th={th} onBack={goStudentMenu} callAPI={callAPI} />}
+        {view === 'myWritingsBrowse' && <StudentWritingsBrowse userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
+        {view === 'vocab' && <VocabStudy userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} mandatory={forcedStep} onContinue={handleVocabDone} />}
+        {view === 'reading' && <ReadingStudy userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} mandatory={forcedStep} onContinue={handleReadingDone} />}
+        {view === 'teacherDash' && <TeacherDashboard key={viewYear || 'none'} viewYear={viewYear} onChangeYear={changeViewYear} getMeta={getMeta} callAPI={callAPI} teacherSettings={teacherSettings} setTeacherSettings={setTeacherSettings} today={today} th={th} alertMsg={alertMsg} onNotifications={setNotifications} />}
+      </main>
+    </div>
+  );
+}
+
+export { App };

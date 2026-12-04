@@ -1,0 +1,215 @@
+"""
+마음 쑥쑥 글쓰기 실행 점검 (가짜 Firebase + 가짜 GAS)
+  sh test/build-test.sh && python3 test/e2e.py
+"""
+import asyncio, json, os, sys, threading, http.server, functools, copy, time
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SITE = os.path.join(ROOT, 'test', 'site')
+SHOTS = os.path.join(ROOT, 'test', 'shots'); os.makedirs(SHOTS, exist_ok=True)
+PORT = 8790
+http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+threading.Thread(target=lambda: http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(http.server.SimpleHTTPRequestHandler, directory=SITE)).serve_forever(), daemon=True).start()
+TODAY = time.strftime('%Y-%m-%d')
+
+TREE = {
+  'meta': {'currentYear': '2026', 'years': {'2026': {'label': '2026학년도'}}},
+  'private': {'users': {'2026': {'s01': {'id': 's01', 'pw': 'abcd', 'name': '김하늘', 'mustChangePassword': False}}}},
+  'years': {'2026': {'students': {'s01': {'name': '김하늘', 'loginId': 's01'}},
+                     'settings': {'topic': '겨울 방학에 하고 싶은 일', 'tips': '세 가지만 골라봐'},
+                     'writings': {'s01': {'old1': {'date': '2026-11-20', 'type': 'diary', 'final': '예전 글', 'originalDraft': '예전 초안'}}}}},
+  'shared': {'topicBank': {'t1': {'topic': '내가 좋아하는 계절', 'tips': ''}}}
+}
+def parts(p): return [x for x in p.split('/') if x]
+def getp(p):
+    n = TREE
+    for k in parts(p):
+        if not isinstance(n, dict) or k not in n: return None
+        n = n[k]
+    return copy.deepcopy(n)
+def setp(p, v):
+    ks = parts(p); n = TREE
+    for k in ks[:-1]:
+        if not isinstance(n.get(k), dict): n[k] = {}
+        n = n[k]
+    if v is None: n.pop(ks[-1], None)
+    else: n[ks[-1]] = copy.deepcopy(v)
+
+async def db(source, op, path, val=None, uid=''):
+    if op == 'get': return getp(path)
+    if op == 'set': setp(path, val); return None
+    if op == 'update':
+        for k, v in val.items(): setp(path.rstrip('/') + '/' + k, v)
+        return None
+
+def tok(c): return json.dumps(c)
+def gas(body):
+    a, p = body['action'], body.get('payload', {})
+    who = json.loads(body['idToken']) if body.get('idToken') else None
+    y = TREE['meta']['currentYear']
+    if a == 'login':
+        if p.get('isTeacher'):
+            if p['pw'] != '1234': raise Exception('선생님 비밀번호가 틀렸습니다.')
+            return {'token': tok({'uid': 'teacher', 'role': 'teacher'}), 'user': {'id': 'teacher', 'role': 'teacher', 'name': '선생님'}}
+        u = getp(f'private/users/{y}/{p["id"]}')
+        if not u or u['pw'] != p['pw']: raise Exception('아이디나 비밀번호가 틀렸습니다.')
+        return {'token': tok({'uid': f's_{y}_{p["id"]}', 'role': 'student', 'y': y, 'sid': p['id']}), 'user': {'id': p['id'], 'role': 'student', 'name': u['name'], 'mustChangePassword': u.get('mustChangePassword', False)}}
+    if a == 'register':
+        if getp(f'private/users/{y}/{p["id"]}'): raise Exception('이미 있는 아이디야.')
+        setp(f'private/users/{y}/{p["id"]}', {'pw': p['pw'], 'name': p['name']})
+        setp(f'years/{y}/students/{p["id"]}', {'name': p['name']})
+        return {'token': tok({'uid': f's_{y}_{p["id"]}', 'role': 'student', 'y': y, 'sid': p['id']}), 'user': {'id': p['id'], 'role': 'student', 'name': p['name']}}
+    if a == 'ensureDaily':
+        yy = who.get('y') or p['year']
+        if p['kind'] == 'vocab':
+            full = {'words': [{'word': f'낱말{i}', 'meaning': f'뜻{i}', 'example': f'예문{i}', 'quiz': {'question': f'문제{i}', 'options': ['가', '나', '다', '라', '마'], 'answerIndex': 1}} for i in range(5)]}
+            pub = {'words': [{**w, 'quiz': {'question': w['quiz']['question'], 'options': w['quiz']['options']}} for w in full['words']]}
+        else:
+            full = {'title': '지문 제목', 'passage': '옛날 옛적에...', 'questions': [{'question': f'질문{i}', 'options': ['1', '2', '3', '4', '5'], 'answerIndex': 0, 'explanation': '해설'} for i in range(3)]}
+            pub = {'title': full['title'], 'passage': full['passage'], 'questions': [{'question': q['question'], 'options': q['options']} for q in full['questions']]}
+        setp(f'private/daily/{yy}/{p["date"]}/{p["kind"]}', full); setp(f'years/{yy}/daily/{p["date"]}/{p["kind"]}', pub)
+        return pub
+    if a == 'submitQuiz':
+        full = getp(f'private/daily/{who["y"]}/{p["date"]}/{p["kind"]}')
+        items = full['words'] if p['kind'] == 'vocab' else full['questions']
+        res = [{'question': (it['quiz']['question'] if p['kind'] == 'vocab' else it['question']), 'word': it.get('word'), 'meaning': it.get('meaning'), 'example': it.get('example'), 'explanation': it.get('explanation'),
+                'options': (it['quiz']['options'] if p['kind'] == 'vocab' else it['options']), 'answerIndex': (it['quiz']['answerIndex'] if p['kind'] == 'vocab' else it['answerIndex']),
+                'studentAnswer': p['answers'][i]} for i, it in enumerate(items)]
+        for r in res: r['isCorrect'] = r['studentAnswer'] == r['answerIndex']
+        out = {'completed': True, 'score': sum(r['isCorrect'] for r in res), 'total': len(res), 'results': res}
+        if p['kind'] == 'reading': out.update(title=full['title'], passage=full['passage'])
+        setp(f'years/{who["y"]}/quiz/{who["sid"]}/{p["date"]}/{p["kind"]}', out)
+        setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', out['score'])
+        return out
+    if a == 'generateFeedback':
+        return {'strengths': '솔직해서 좋아', 'weaknesses': '조금 더 자세히', 'questions': '왜 그랬을까?', 'guidelines': '예를 하나 넣어봐'}
+    raise Exception('unknown ' + a)
+
+ERR = []
+async def page_for(br, name, mobile=False):
+    ctx = await br.new_context(viewport={'width': 1024, 'height': 1366} if mobile else {'width': 1366, 'height': 900})
+    await ctx.expose_binding('__db', db)
+    async def route(r):
+        u = r.request.url
+        if 'fake-gas.test' in u:
+            try: out = {'success': True, 'data': gas(json.loads(r.request.post_data))}
+            except Exception as e: out = {'success': False, 'error': str(e)}
+            return await r.fulfill(body=json.dumps(out), content_type='application/json', headers={'Access-Control-Allow-Origin': '*'})
+        if 'jsdelivr' in u: return await r.fulfill(body='', content_type='text/css')
+        return await r.continue_()
+    await ctx.route('**/*', route)
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: ERR.append(f'[{name}] {e}'))
+    pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
+    return pg
+
+async def main():
+    async with async_playwright() as pw:
+        br = await pw.chromium.launch()
+        URL = f'http://127.0.0.1:{PORT}/index.html'
+
+        # ── 학생: 로그인 → 감정 → 어휘 → 독해 → 메뉴 → 글똥누기
+        st = await page_for(br, 'student', True)
+        await st.goto(URL)
+        await st.get_by_placeholder('아이디를 입력해줘').fill('s01')
+        await st.get_by_placeholder('비밀번호').fill('abcd')
+        await st.get_by_role('button', name='로그인하기').click()
+        await st.get_by_text('오늘 하루는 어땠어?').wait_for()
+        await st.get_by_text('신남 계열').click(); await st.get_by_role('button', name='설렘').click()
+        await st.get_by_placeholder('편하게 한 줄로 적어봐!').fill('방학이 다가와서')
+        await st.get_by_role('button', name='내 마음 전송하기 🚀').click()
+        await st.get_by_text('🔤 오늘의 어휘').wait_for()
+        await st.get_by_text('✏️ 퀴즈 풀러 가기').click()
+        for i in range(5): await st.locator('div.p-6').nth(i).get_by_role('button').nth(1).click()
+        await st.get_by_text('✅ 채점하기').click()
+        await st.get_by_text('5 / 5').wait_for()
+        await st.get_by_text('다음: 오늘의 독해 하러 가기').click()
+        await st.get_by_text('지문 제목').first.wait_for()
+        for i in range(3): await st.locator('.space-y-6 > div.p-6').nth(i).get_by_role('button').nth(0).click()
+        await st.get_by_text('✅ 채점하기').click()
+        await st.get_by_text('3 / 3').wait_for()
+        await st.get_by_text('학습 마치고 메뉴로 가기').click()
+        await st.get_by_text('어떤 글을 써볼까?').wait_for()
+        await st.screenshot(path=f'{SHOTS}/s-menu.png')
+        await st.get_by_role('button', name='💡 글똥누기').click()
+        await st.locator('textarea').fill('방학에는 눈썰매도 타고 책도 많이 읽고 싶다.')
+        await st.get_by_text('✨ AI 피드백 받기').click()
+        await st.get_by_text('솔직해서 좋아').wait_for()
+        await st.locator('textarea').fill('방학에는 친구들과 눈썰매도 타고 책도 열 권 읽고 싶다.')
+        await st.get_by_text('✅ 최종 제출하기').click()
+        await st.get_by_text('멋진 글을 제출했어!').wait_for()
+        w = TREE['years']['2026']['writings']['s01']; assert len(w) == 2, w
+        assert TREE['years']['2026']['writeIdx']['s01'][TODAY]['geulttong']
+        # 같은 종류 두 번 제출 막기
+        print('학생 흐름 OK')
+
+        # 새로고침해도 로그인 유지
+        await st.reload(); await st.get_by_text('어떤 글을 써볼까?').wait_for()
+        print('새로고침 유지 OK')
+
+        # ── 선생님: 로그인 → 댓글 → 학년도
+        te = await page_for(br, 'teacher')
+        await te.goto(URL)
+        await te.get_by_role('button', name='선생님').click()
+        await te.get_by_placeholder('선생님 비밀번호 (기본: 1234)').fill('1234')
+        await te.get_by_role('button', name='선생님 로그인').click()
+        await te.get_by_text('👩‍🏫 선생님 대시보드').wait_for()
+        await te.get_by_text('설렘').first.wait_for()
+        await te.get_by_text('+ 댓글 달기 (선택)').click()
+        await te.get_by_placeholder('이 학생에게만 보이는 따뜻한 댓글을 남겨보세요').fill('방학 기대되지!')
+        await te.get_by_role('button', name='저장', exact=True).click()
+        await te.wait_for_timeout(300)
+        assert TREE['years']['2026']['moods'][TODAY]['s01']['comment'] == '방학 기대되지!'
+        await te.screenshot(path=f'{SHOTS}/t-moods.png')
+        await te.get_by_role('button', name='글 모아보기 (스플릿 뷰)').click()
+        await te.get_by_role('button', name='김하늘').click()
+        await te.get_by_text('+ 이 글에 댓글 달기').click()
+        await te.locator('textarea').fill('열 권 응원해!')
+        await te.get_by_role('button', name='댓글 저장').click()
+        await te.wait_for_timeout(300)
+        wid = [k for k, v in TREE['years']['2026']['writings']['s01'].items() if v.get('type') == 'geulttong'][0]
+        assert TREE['years']['2026']['writings']['s01'][wid]['teacherComment'] == '열 권 응원해!'
+        print('선생님 댓글 OK')
+
+        # 학생이 댓글 확인 + 답글
+        await st.reload(); await st.get_by_text('방학 기대되지!').first.wait_for()
+        await st.get_by_role('button', name='💬 답글 남기기').first.click()
+        await st.get_by_placeholder('선생님께 하고 싶은 말을 적어봐').fill('네!')
+        await st.get_by_role('button', name='답글 저장').click()
+        await st.wait_for_timeout(300)
+        assert TREE['years']['2026']['moods'][TODAY]['s01']['studentReply'] == '네!'
+        print('학생 답글 OK')
+
+        # 학년도: 2027 만들기 → 학생 로그인 학년도로 지정 → 새 학생 가입 → 학년도 분리 확인
+        await te.get_by_role('button', name='선생님 설정').click()
+        await te.get_by_text('📚 학년도 관리').wait_for()
+        await te.locator('input[inputmode=numeric]').fill('2027')
+        await te.get_by_text('➕ 새 학년도 만들기').click()
+        await te.locator('span.font-bold', has_text='2027학년도').wait_for()
+        btns = te.get_by_role('button', name='학생 로그인 학년도로 지정')
+        print('지정 버튼 수', await btns.count())
+        await btns.first.click()
+        await te.wait_for_timeout(800)
+        print('meta', TREE['meta'])
+        assert TREE['meta']['currentYear'] == '2027'
+        await te.screenshot(path=f'{SHOTS}/t-years.png')
+        st2 = await page_for(br, 'student2', True)
+        await st2.goto(URL)
+        await st2.get_by_role('button', name='회원가입하기').click()
+        await st2.get_by_placeholder('네 이름은 뭐야?').fill('이바다')
+        await st2.get_by_placeholder('아이디를 입력해줘').fill('n01')
+        await st2.get_by_placeholder('비밀번호').fill('qwer')
+        await st2.get_by_role('button', name='가입하고 시작하기').click()
+        await st2.get_by_text('오늘 하루는 어땠어?').wait_for()
+        assert 'n01' in TREE['years']['2027']['students'] and 'n01' not in TREE['years']['2026']['students']
+        await te.locator('select').first.select_option('2027')
+        await te.get_by_role('button', name='감정 카테고리').click()
+        await te.get_by_role('button', name='미제출자 (1)').click()
+        await te.get_by_text('이바다').wait_for()
+        print('학년도 분리 OK')
+        await br.close()
+    print('페이지 오류:', ERR or '없음')
+    if ERR: sys.exit(1)
+
+asyncio.run(main())

@@ -1,0 +1,76 @@
+# 마음 쑥쑥 글쓰기 — 프로젝트 규칙집
+
+5학년 학급용 감정 기록·글쓰기·어휘·독해 앱. 학생은 아이패드, 선생님은 노트북.
+원본: GAS + 시트 + 브라우저 Babel React (2026-11) → 2026-12 Firebase + 빌드형 React로 이식.
+**학년도별로 데이터가 쌓인다** (2026학년도, 2027학년도 …).
+
+## 1. 역할 분담
+
+| 누가 | 하는 일 |
+|---|---|
+| 화면 (`src/`, GitHub Pages) | 감정·글·댓글·답글·설정·주제뱅크를 **Firebase와 직접** 주고받음 |
+| GAS (`gas/Code.gs`) | **비밀이 필요한 일만**: 로그인 문지기(커스텀 토큰), Gemini, 오늘의 어휘·독해 생성, 퀴즈 채점, 비밀번호·계정 관리, 시트 이사 |
+| Firebase 보안 규칙 (`database.rules.json`) | 학생은 자기 것만, 선생님은 전체. 정답·비밀번호는 `private/`(아무도 못 읽음, GAS만 접근) |
+
+## 2. 파일 역할
+
+| 파일 | 역할 |
+|---|---|
+| `src/lib/api.js` | 예전 GAS `doPost`의 자리. `callAPI('액션', payload)` → Firebase 또는 GAS. **돌려주는 모양은 원본 GAS와 같게 유지** |
+| `src/lib/firebase.js` | Firebase SDK를 부르는 유일한 파일 |
+| `src/lib/constants.js` | 글 종류·감정·테마 (원본 그대로) |
+| `src/App.jsx` | 화면 흐름, 로그인 유지, 학년도 선택 |
+| `src/views/*.jsx` | 화면 (원본 컴포넌트 그대로 옮김). teacher.jsx에 `YearManager` 추가 |
+| `docs/config.js` | Firebase 설정값 + GAS 주소 (비밀 아님) |
+| `docs/assets/app.js, app.css` | **빌드 결과물** — 직접 고치지 말 것. `./build.sh`로 만든다 |
+| `gas/Code.gs` | GAS 서버 전체. 편집기에 붙여 넣어 배포 |
+| `database.rules.json` | 보안 규칙 원본. 바뀌면 콘솔 규칙 탭에 붙여 넣기 |
+
+## 3. 데이터 구조 (Realtime Database)
+
+```
+meta/currentYear                 학생이 로그인하는 학년도 ("2027")
+meta/years/{y}                   {label, createdAt}
+shared/topicBank/{id}            {topic, tips}         모든 학년도 공용
+years/{y}/students/{sid}         {name, loginId, mustChange}
+years/{y}/settings               {topic, tips}         글똥누기 오늘의 주제
+years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
+years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
+years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
+years/{y}/daily/{date}/{vocab|reading}                 학생용 (정답 없음)
+years/{y}/quiz/{sid}/{date}/{kind}                      채점 결과 (GAS만 씀)
+years/{y}/quizSummary/{date}/{kind}/{sid} = 점수        교사 현황판용
+private/users/{y}/{sid}          {id, pw(SHA-256), salt, name, mustChangePassword}
+private/daily/{y}/{date}/{kind}  정답 포함 원본
+```
+- `sid` = 로그인 아이디를 Firebase 키로 바꾼 것 (`fbKey`: `. # $ [ ] / %` → `%XX`). api.js와 Code.gs의 함수가 **같아야 한다**.
+- 입장권(커스텀 토큰) uid: 학생 `s_{y}_{sid}`, 선생님 `teacher`. 토큰 claims: `{role, y, sid}` → 보안 규칙이 이걸로 판단.
+
+## 4. 상태 흐름 (학생)
+로그인 → (비번 초기화됐으면 새 비번) → 오늘 감정 없으면 감정 체크 → 어휘 미완료면 어휘 → 독해 미완료면 독해 → 메뉴 → 글쓰기(개요 → 자세히 → 다듬기 → 줄글 → AI 피드백 → 고쳐서 제출)
+- 글은 종류별 하루 한 편. 피드백 받은 뒤엔 조금이라도 고쳐야 제출.
+
+## 5. 학년도 규칙
+- 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.
+- 선생님은 대시보드 위 선택 상자로 아무 학년도나 본다(댓글도 가능). "선생님 설정 → 학년도 관리"에서 새 학년도 만들기 / 학생 로그인 학년도 지정.
+
+## 6. 빌드·배포 (Claude가 한다)
+```
+npm install          # 처음 한 번
+./build.sh           # src → docs/assets, index.html의 ?v= 버전 자동 갱신(아이패드 캐시 방지)
+sh test/build-test.sh && python3 test/e2e.py   # 가짜 Firebase·GAS로 전체 흐름 점검
+```
+GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `main`, 폴더 `/docs`).
+
+## 7. 디자인
+지금은 원본 디자인(Tailwind, Pretendard, 테마 3색 pink/mint/blue) 그대로. 디자인 키트 적용은 이식 안정화 뒤에.
+
+## 8. 엣지케이스 점검표
+- [ ] 새로고침해도 로그인 유지 (Firebase 세션)
+- [ ] 같은 날 같은 종류 글 두 번 제출 → 막힘 (writeIdx)
+- [ ] 반 전체가 동시에 어휘 열기 → GAS 잠금으로 한 번만 생성
+- [ ] 정답이 학생 기기로 오지 않음 (private/daily)
+- [ ] 다른 학생 글·감정 읽기/쓰기 → 규칙이 막음
+- [ ] 학생이 선생님 댓글 칸 직접 쓰기 → 규칙이 막음
+- [ ] 비번 초기화된 학생 → 로그인 직후 새 비번 화면
+- [ ] 학년도 바꾼 뒤 지난 학년도 기록이 선생님 화면에서 그대로 보임
