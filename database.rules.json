@@ -2,34 +2,33 @@
   "rules": {
     ".read": false,
     ".write": false,
-
     "meta": {
       ".read": "auth != null",
       ".write": "auth != null && auth.token.role === 'teacher'"
     },
-
     "shared": {
       ".read": "auth != null",
       ".write": "auth != null && auth.token.role === 'teacher'"
     },
-
     "private": {
       ".read": false,
       ".write": false
     },
-
     "years": {
       "$y": {
         ".read": "auth != null && auth.token.role === 'teacher'",
         ".write": "auth != null && auth.token.role === 'teacher'",
-
-        "settings": { ".read": "auth != null && auth.token.y === $y" },
-        "daily": { ".read": "auth != null && auth.token.y === $y" },
-
-        "students": {
-          "$sid": { ".read": "auth != null && auth.token.y === $y && auth.token.sid === $sid" }
+        "settings": {
+          ".read": "auth != null && auth.token.y === $y"
         },
-
+        "daily": {
+          ".read": "auth != null && auth.token.y === $y"
+        },
+        "students": {
+          "$sid": {
+            ".read": "auth != null && auth.token.y === $y && auth.token.sid === $sid"
+          }
+        },
         "moods": {
           "$date": {
             "$sid": {
@@ -71,26 +70,54 @@
             }
           }
         },
-
         "writings": {
           "$sid": {
             ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
             "$wid": {
-              "date":          { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString() && newData.val().length === 10" },
-              "type":          { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString() && newData.val().length <= 20" },
-              "originalDraft": { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString() && newData.val().length <= 10000" },
-              "final":         { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString() && newData.val().length <= 10000" },
-              "topic":         { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString() && newData.val().length <= 1000" },
-              "feedback":      { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()" },
-              "at":            { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()", ".validate": "newData.isString()" },
-              "commentSeen":   { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === true" },
-              "studentReply":  { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && data.parent().child('teacherComment').exists()", ".validate": "newData.isString() && newData.val().length <= 1000" },
-              "replySeen":     { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === false" },
-              "replyAt":       { ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid", ".validate": "newData.isString()" }
+              "date": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString() && newData.val().length === 10"
+              },
+              "type": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString() && newData.val().length <= 20"
+              },
+              "originalDraft": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString() && newData.val().length <= 10000"
+              },
+              "final": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString() && newData.val().length <= 10000"
+              },
+              "topic": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString() && newData.val().length <= 1000"
+              },
+              "feedback": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()"
+              },
+              "at": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+                ".validate": "newData.isString()"
+              },
+              "commentSeen": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === true"
+              },
+              "studentReply": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && data.parent().child('teacherComment').exists()",
+                ".validate": "newData.isString() && newData.val().length <= 1000"
+              },
+              "replySeen": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === false"
+              },
+              "replyAt": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+                ".validate": "newData.isString()"
+              }
             }
           }
         },
-
         "writeIdx": {
           "$sid": {
             ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
@@ -102,13 +129,17 @@
             }
           }
         },
-
         "quiz": {
-          "$sid": { ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid" }
+          "$sid": {
+            ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid"
+          }
         },
-
-        "roster": { ".read": "auth != null && auth.token.y === $y" },
-        "survey": { ".read": "auth != null && auth.token.y === $y" },
+        "roster": {
+          ".read": "auth != null && auth.token.y === $y"
+        },
+        "survey": {
+          ".read": "auth != null && auth.token.y === $y"
+        },
         "surveyRes": {
           "$m": {
             "$sid": {
@@ -126,7 +157,6 @@
             }
           }
         },
-
         "moodIdx": {
           "$sid": {
             ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
@@ -136,12 +166,71 @@
             }
           }
         },
-
         "notiHidden": {
           "$sid": {
             ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
             ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
-            "$key": { ".validate": "newData.isBoolean()" }
+            "$key": {
+              ".validate": "newData.isBoolean()"
+            }
+          }
+        },
+        "config": {
+          ".read": "auth != null && auth.token.y === $y"
+        },
+        "levels": {
+          "$sid": {
+            ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid"
+          }
+        },
+        "wall": {
+          ".read": "auth != null && auth.token.y === $y",
+          "$wid": {
+            ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && ((!data.exists() && newData.child('sid').val() === auth.token.sid && root.child('years/' + $y + '/config/wallOff').val() !== true) || (data.exists() && !newData.exists() && data.child('sid').val() === auth.token.sid))",
+            ".validate": "newData.hasChildren(['sid', 'name', 'type', 'date', 'final', 'at']) && newData.child('final').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/final').val() && newData.child('type').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/type').val() && newData.child('name').val() === newData.parent().parent().child('students/' + newData.child('sid').val() + '/name').val()",
+            "sid": {
+              ".validate": "newData.isString()"
+            },
+            "name": {
+              ".validate": "newData.isString()"
+            },
+            "type": {
+              ".validate": "newData.isString()"
+            },
+            "date": {
+              ".validate": "newData.isString() && newData.val().length === 10"
+            },
+            "final": {
+              ".validate": "newData.isString()"
+            },
+            "topic": {
+              ".validate": "newData.isString() && newData.val().length <= 1000"
+            },
+            "at": {
+              ".validate": "newData.isString()"
+            },
+            "$other": {
+              ".validate": "auth.token.role === 'teacher'"
+            }
+          }
+        },
+        "wallComments": {
+          ".read": "auth != null && auth.token.y === $y",
+          "$wid": {
+            "$cid": {
+              ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && ((!data.exists() && root.child('years/' + $y + '/wall/' + $wid).exists() && root.child('years/' + $y + '/config/commentsOff').val() !== true) || (data.exists() && !newData.exists() && data.child('sid').val() === auth.token.sid))",
+              ".validate": "newData.hasChildren(['sid', 'name', 'text', 'at']) && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 300 && (auth.token.role === 'teacher' || (newData.child('sid').val() === auth.token.sid && newData.child('name').val() === newData.parent().parent().parent().child('students/' + auth.token.sid + '/name').val()))",
+              "$other": {
+                ".validate": "newData.isString()"
+              }
+            }
+          }
+        },
+        "wallSeen": {
+          "$sid": {
+            ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+            ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+            ".validate": "newData.isString()"
           }
         }
       }

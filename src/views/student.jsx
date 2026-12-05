@@ -3,12 +3,21 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { MoodReplyBox } from './mood.jsx';
 
-function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail, onOpenSurvey }) {
+function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail, onOpenSurvey, onOpenWall }) {
   const [openSurveys, setOpenSurveys] = useState([]);
   useEffect(() => { callAPI('getMyOpenSurveys', { userId }).then(res => { if (res) setOpenSurveys(res); }); }, []);
   const [pastMoodComments, setPastMoodComments] = useState([]);
   useEffect(() => { callAPI('getMyMoodComments', { userId }).then(res => { if (res) setPastMoodComments(res.filter(m => m.date !== today)); }); }, []);
   const [myWritings, setMyWritings] = useState([]);
+  /* 🆕 담벼락: 내 공개 글에 친구가 단 댓글 → 알림 */
+  const [wallNotis, setWallNotis] = useState([]);
+  useEffect(() => {
+    Promise.all([callAPI('getWall'), callAPI('getWallSeen')]).then(([posts, seen]) => {
+      const out = [];
+      (posts || []).filter(p => p.sid === userId).forEach(p => (p.comments || []).filter(c => c.sid !== userId).forEach(c => out.push({ ...c, wid: p.id, seen: !!seen && String(c.at) <= String(seen) })));
+      setWallNotis(out);
+    });
+  }, []);
   const totalTypesCount = Object.keys(WRITING_TYPES).length;
   const [vocabDone, setVocabDone] = useState(false);
   const [readingDone, setReadingDone] = useState(false);
@@ -100,9 +109,20 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
         onClick: () => onViewWriting(w)
       });
     });
+    wallNotis.forEach(c => {
+      items.push({
+        key: 'wall-' + c.id,
+        label: `🧱 담벼락 댓글 · ${c.name}`,
+        preview: c.text,
+        at: formatDateTime(c.at),
+        seen: c.seen,
+        sortKey: c.at || '',
+        onClick: () => onOpenWall && onOpenWall(c.wid)
+      });
+    });
     items.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
     onNotifications(items.slice(0, 60));
-  }, [myWritings, moodComment, moodCommentSeen, moodStudentReply, pastMoodComments]);
+  }, [myWritings, moodComment, moodCommentSeen, moodStudentReply, pastMoodComments, wallNotis]);
 
   const todayMap = useMemo(() => {
     const map = {};
@@ -139,6 +159,15 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
         </button>
       ))}
 
+      <button type="button" onClick={() => onOpenWall && onOpenWall(null)} className="w-full text-left p-5 rounded-3xl shadow-md mb-6 bg-white border-2 border-emerald-200 hover:-translate-y-1 hover:shadow-xl transition-all flex items-center gap-4">
+        <span className="text-4xl">🧱</span>
+        <span className="flex-1">
+          <span className="block text-xl font-bold">우리 반 담벼락</span>
+          <span className="block text-sm font-bold text-emerald-600">친구들이 공개한 글을 읽고 따뜻한 댓글을 달아 봐 →</span>
+        </span>
+        {wallNotis.some(c => !c.seen) && <span className="text-xs font-bold bg-red-500 text-white px-2 py-1 rounded-full">새 댓글</span>}
+      </button>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <button
           type="button"
@@ -163,7 +192,7 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
           </div>
           <h3 className="text-xl font-bold mb-1">오늘의 독해</h3>
           <p className={`text-sm font-bold ${readingDone ? 'text-blue-600' : 'text-gray-500'}`}>
-            {readingDone ? '완료! 눌러서 결과 다시 보기' : '짧은 글을 읽고 문제를 풀어봐'}
+            {readingDone ? '완료! 눌러서 결과 다시 보기' : '글을 읽고 문해력 문제를 풀어봐'}
           </p>
         </button>
       </div>

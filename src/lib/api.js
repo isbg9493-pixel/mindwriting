@@ -11,6 +11,7 @@
  * 데이터 구조는 CLAUDE.md 3장 참고.
  */
 import { fbGet, fbSet, fbUpdate, fbRemove, newKey, GAS_URL, idToken } from './firebase.js';
+import { computeLevel, effLevel } from './level.js';
 
 const S = { role: null, y: null, sid: null, viewYear: null, meta: null };
 const WID2SID = {};   // 글 id → 학생 키 (선생님 화면의 댓글 저장용)
@@ -70,6 +71,21 @@ function mapMood(date, sid, m) {
 async function quizStatus(kind, sid, date) {
   const q = await fbGet(P('quiz/' + sid + '/' + date + '/' + kind));
   return q ? Object.assign({ completed: true }, q) : { completed: false };
+}
+
+/* 🆕 학생: 내 수준의 오늘 자료 */
+async function dailyFor(kind, date) {
+  const lv = S.role === 'student' ? await A.myLevel() : 'mid';
+  const pub = await fbGet(P('daily/' + date + '/lv/' + lv + '/' + kind));
+  const out = pub || (await gas('ensureDaily', { kind, date, year: Y(), lv }, true));
+  return out ? Object.assign({}, out, { lv }) : out;
+}
+/** quizSummary: 예전엔 점수 숫자, 이제 {score,total,lv} */
+function summaryList(m, oldTotal) {
+  return Object.keys(m || {}).map((sid) => {
+    const v = m[sid];
+    return typeof v === 'object' && v ? { userId: sid, score: Number(v.score) || 0, total: Number(v.total) || oldTotal, lv: v.lv || '' } : { userId: sid, score: Number(v) || 0, total: oldTotal, lv: '' };
+  });
 }
 
 /* ───────── 액션 ───────── */
@@ -176,12 +192,17 @@ const A = {
 
   /* 선생님 대시보드 */
   async getTeacherData() {
-    const [students, moods, writings] = await Promise.all([fbGet(P('students')), fbGet(P('moods')), fbGet(P('writings'))]);
+    const [students, moods, writings, wall, wallComments] = await Promise.all([fbGet(P('students')), fbGet(P('moods')), fbGet(P('writings')), fbGet(P('wall')), fbGet(P('wallComments'))]);
     const users = Object.keys(students || {}).map((sid) => ({ id: sid, role: 'student', name: (students[sid] && students[sid].name) || '' }));
     const moodLogs = [];
     Object.keys(moods || {}).forEach((date) => Object.keys(moods[date] || {}).forEach((sid) => { if (moods[date][sid].category) moodLogs.push(mapMood(date, sid, moods[date][sid])); }));
     const list = [];
-    Object.keys(writings || {}).forEach((sid) => Object.keys(writings[sid] || {}).forEach((id) => list.push(mapWriting(id, sid, writings[sid][id]))));
+    Object.keys(writings || {}).forEach((sid) => Object.keys(writings[sid] || {}).forEach((id) => list.push(Object.assign(mapWriting(id, sid, writings[sid][id]), { isPublic: !!(wall && wall[id]) }))));
+    /* 담벼락 댓글 (선생님 알림용) */
+    const wallCmts = [];
+    Object.keys(wallComments || {}).forEach((wid) => Object.keys(wallComments[wid] || {}).forEach((cid) => {
+      const c = wallComments[wid][cid]; if (c && c.sid !== 'teacher') wallCmts.push(Object.assign({ id: cid, wid, postName: (wall && wall[wid] && wall[wid].name) || '' }, c));
+    }));
     /* 친구 고르기 명단(roster)을 학생 명단과 맞춰 둔다 (예전 학생·가입 직후 학생) */
     fbGet(P('roster')).then((ro) => {
       ro = ro || {}; const up = {};
@@ -195,7 +216,7 @@ const A = {
       moodLogs.forEach((m) => { if (!(idx[m.userId] && idx[m.userId][m.date])) up[m.userId + '/' + m.date] = true; });
       if (Object.keys(up).length) return fbUpdate(P('moodIdx'), up);
     }).catch(() => {});
-    return { users, moodLogs, writings: list };
+    return { users, moodLogs, writings: list, wallComments: wallCmts };
   },
   async getSettings() {
     const s = await fbGet(P('settings'));
@@ -214,7 +235,7 @@ const A = {
 
   /* 🆕 글똥누기 주제 만들기 (GAS가 주제 DB 시트 + Gemini로 만든다) → 만든 건 모두 보관함에 */
   async generateTopic(p) {
-    const t = await gas('generateTopic', p, true);
+    const t = await gas('generateTopic', Object.assign({ year: Y() }, p), true);
     const id = newKey('shared/topicArchive');
     const item = Object.assign({}, t, { createdAt: nowIso(), useCount: 0 });
     await fbSet('shared/topicArchive/' + id, item);
@@ -280,6 +301,9 @@ const A = {
     const n = String(name || '').trim().slice(0, 20);
     if (!n) throw new Error('이름을 적어주세요.');
     const up = {}; up['students/' + userId + '/name'] = n; up['roster/' + userId + '/name'] = n;
+    const [wall, wc] = await Promise.all([fbGet(P('wall')), fbGet(P('wallComments'))]);
+    Object.keys(wall || {}).forEach((wid) => { if (wall[wid].sid === userId) up['wall/' + wid + '/name'] = n; });
+    Object.keys(wc || {}).forEach((wid) => Object.keys(wc[wid] || {}).forEach((cid) => { if (wc[wid][cid].sid === userId) up['wallComments/' + wid + '/' + cid + '/name'] = n; }));
     await fbUpdate('years/' + Y(), up);
     return { success: true, name: n };
   },
@@ -319,24 +343,95 @@ const A = {
   async updateTopicBankItem({ id, topic, tips }) { await fbUpdate('shared/topicBank/' + id, { topic: topic || '', tips: tips || '' }); return { id, topic, tips }; },
   async deleteTopicBankItem({ id }) { await fbRemove('shared/topicBank/' + id); return { deleted: true, id }; },
 
-  /* 오늘의 어휘·독해: 이미 만들어진 건 Firebase에서 바로, 없으면 GAS가 만든다 */
-  async getDailyVocab({ date }) { return (await fbGet(P('daily/' + date + '/vocab'))) || gas('ensureDaily', { kind: 'vocab', date, year: Y() }, true); },
-  async getDailyReading({ date }) { return (await fbGet(P('daily/' + date + '/reading'))) || gas('ensureDaily', { kind: 'reading', date, year: Y() }, true); },
-  submitVocabQuiz: (p) => gas('submitQuiz', { kind: 'vocab', date: p.date, answers: p.answers }, true),
-  submitReadingQuiz: (p) => gas('submitQuiz', { kind: 'reading', date: p.date, answers: p.answers }, true),
-  regenerateDailyVocab: (p) => gas('regenerateDaily', { kind: 'vocab', date: p.date, year: Y() }, true),
-  regenerateDailyReading: (p) => gas('regenerateDaily', { kind: 'reading', date: p.date, year: Y() }, true),
-  async getVocabLogsForDate({ date }) {
-    const m = (await fbGet(P('quizSummary/' + date + '/vocab'))) || {};
-    return Object.keys(m).map((sid) => ({ userId: sid, score: Number(m[sid]) || 0 }));
+  /* 오늘의 어휘·독해 — 🆕 수준(상·중·하)별로 하나씩. 학생은 자기 수준 것을 받는다 (수준은 화면에 안 보여 줌)
+   * 이미 만들어진 건 Firebase에서 바로, 없으면 GAS가 만든다. 받은 수준(lv)을 채점 때 같이 보낸다 */
+  async myLevel() { return effLevel(await fbGet(P('levels/' + S.sid))); },
+  async getDailyVocab({ date }) { return dailyFor('vocab', date); },
+  async getDailyReading({ date }) { return dailyFor('reading', date); },
+  submitVocabQuiz: (p) => gas('submitQuiz', { kind: 'vocab', date: p.date, answers: p.answers, lv: p.lv }, true),
+  submitReadingQuiz: (p) => gas('submitQuiz', { kind: 'reading', date: p.date, answers: p.answers, lv: p.lv }, true),
+  regenerateDailyVocab: (p) => gas('regenerateDaily', { kind: 'vocab', date: p.date, year: Y(), lv: p.lv }, true),
+  regenerateDailyReading: (p) => gas('regenerateDaily', { kind: 'reading', date: p.date, year: Y(), lv: p.lv }, true),
+  /** 선생님 미리보기: 정답까지 (없으면 지금 만든다) */
+  getDailyFull: (p) => gas('getDailyFull', { kind: p.kind, date: p.date, lv: p.lv, year: Y() }, true),
+  /** 그날 어떤 수준이 이미 만들어졌는지 {vocab:{lo:true…}, reading:{…}} */
+  async getDailyMade({ date }) {
+    const lv = (await fbGet(P('daily/' + date + '/lv'))) || {};
+    const made = { vocab: {}, reading: {} };
+    Object.keys(lv).forEach((l) => { ['vocab', 'reading'].forEach((k) => { if (lv[l] && lv[l][k]) made[k][l] = true; }); });
+    return made;
   },
-  async getReadingLogsForDate({ date }) {
-    const m = (await fbGet(P('quizSummary/' + date + '/reading'))) || {};
-    return Object.keys(m).map((sid) => ({ userId: sid, score: Number(m[sid]) || 0 }));
+  async getVocabLogsForDate({ date }) { return summaryList(await fbGet(P('quizSummary/' + date + '/vocab')), 5); },
+  async getReadingLogsForDate({ date }) { return summaryList(await fbGet(P('quizSummary/' + date + '/reading')), 3); },
+
+  /* 🆕 수준 관리 (선생님) */
+  async getLevels() { return (await fbGet(P('levels'))) || {}; },
+  async getAllQuiz() { return (await fbGet(P('quiz'))) || {}; },
+  async setManualLevel({ userId, level }) {
+    await fbUpdate(P('levels/' + userId), { manual: level || null, manualAt: level ? nowIso() : null });
+    return { success: true };
+  },
+  /** 모든 학생 자동 수준 다시 계산 (채점 때마다 GAS가 하지만, 예전 기록으로 처음 맞출 때) */
+  async recomputeLevels({ userIds }) {
+    const [quiz, levels] = await Promise.all([fbGet(P('quiz')), fbGet(P('levels'))]);
+    const up = {};
+    (userIds || []).forEach((sid) => {
+      const prev = (levels && levels[sid]) || {};
+      const r = computeLevel((quiz || {})[sid], prev.auto);
+      up[sid + '/auto'] = r.auto; up[sid + '/pct'] = r.pct; up[sid + '/n'] = r.n; up[sid + '/at'] = nowIso();
+    });
+    if (Object.keys(up).length) await fbUpdate(P('levels'), up);
+    return (await fbGet(P('levels'))) || {};
   },
 
+  /* 🆕 학년·담벼락 설정 (years/{y}/config) */
+  async getConfig() { return Object.assign({ grade: 5, wallOff: false, commentsOff: false }, (await fbGet(P('config'))) || {}); },
+  async saveConfig(patch) { await fbUpdate(P('config'), patch); return A.getConfig(); },
+
+  /* ───────── 🆕 담벼락: 내가 공개한 글만 같은 반 친구들이 본다 (기본은 비공개 = 선생님과 나만) ─────────
+   * wall/{wid}            {sid, name, type, date, final, topic, at}   글 복사본 (보안 규칙이 원본과 같은지 확인)
+   * wallComments/{wid}/{cid} {sid, name, text, at}                    친구·선생님 댓글
+   * wallSeen/{sid}        마지막으로 담벼락을 본 때 (새 댓글 알림용) */
+  async getWall() {
+    const [wall, comments] = await Promise.all([fbGet(P('wall')), fbGet(P('wallComments'))]);
+    return Object.keys(wall || {}).map((wid) => {
+      const c = (comments || {})[wid] || {};
+      return Object.assign({ id: wid }, wall[wid], {
+        comments: Object.keys(c).map((cid) => Object.assign({ id: cid }, c[cid])).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+      });
+    }).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  },
+  async publishWriting({ writingId }) {
+    const w = await fbGet(P('writings/' + S.sid + '/' + writingId));
+    if (!w || !w.final) throw new Error('공개할 글을 찾을 수 없어요.');
+    const cfg = await A.getConfig();
+    if (cfg.wallOff) throw new Error('지금은 선생님이 담벼락을 닫아 두셨어요.');
+    const me = (await fbGet(P('students/' + S.sid + '/name'))) || '';
+    await fbSet(P('wall/' + writingId), { sid: S.sid, name: me, type: w.type || '', date: w.date || '', final: w.final, topic: w.topic || '', at: nowIso() });
+    return { success: true, public: true };
+  },
+  async unpublishWriting({ writingId }) { await fbRemove(P('wall/' + writingId)); return { success: true, public: false }; },
+  async getWallComments({ wid }) {
+    const c = (await fbGet(P('wallComments/' + wid))) || {};
+    return Object.keys(c).map((cid) => Object.assign({ id: cid }, c[cid])).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  },
+  async isPublic({ writingId }) { return !!(await fbGet(P('wall/' + writingId + '/sid'))); },
+  async addWallComment({ wid, text }) {
+    const t = String(text || '').trim().slice(0, 300);
+    if (!t) throw new Error('댓글을 적어 줘.');
+    const isT = S.role === 'teacher';
+    const name = isT ? '선생님' : ((await fbGet(P('students/' + S.sid + '/name'))) || '');
+    const cid = newKey(P('wallComments/' + wid));
+    const c = { sid: isT ? 'teacher' : S.sid, name, text: t, at: nowIso() };
+    await fbSet(P('wallComments/' + wid + '/' + cid), c);
+    return Object.assign({ id: cid }, c);
+  },
+  async deleteWallComment({ wid, cid }) { await fbRemove(P('wallComments/' + wid + '/' + cid)); return { success: true }; },
+  async getWallSeen() { return (await fbGet(P('wallSeen/' + (S.role === 'teacher' ? 'teacher' : S.sid)))) || ''; },
+  async markWallSeen() { const t = nowIso(); await fbSet(P('wallSeen/' + (S.role === 'teacher' ? 'teacher' : S.sid)), t); return t; },
+
   /* AI 피드백 */
-  generateFeedback: (p) => gas('generateFeedback', p, true)
+  generateFeedback: (p) => gas('generateFeedback', Object.assign({ year: Y() }, p), true)
 };
 
 /** 예전 GAS doPost와 같은 입구 */

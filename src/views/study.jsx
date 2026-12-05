@@ -12,6 +12,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
   const [answers, setAnswers] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [lv, setLv] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -24,6 +25,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
       const content = await callAPI('getDailyVocab', { date: today });
       if (content) {
         setWords(content.words);
+        setLv(content.lv || '');
         setPhase('cards');
       }
     })();
@@ -37,7 +39,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
     if (!allAnswered || isSubmitting) return;
     setIsSubmitting(true);
     const answerArray = words.map((_, idx) => answers[idx]);
-    const res = await callAPI('submitVocabQuiz', { userId, date: today, answers: answerArray });
+    const res = await callAPI('submitVocabQuiz', { userId, date: today, answers: answerArray, lv });
     setIsSubmitting(false);
     if (res) {
       setResult(res);
@@ -101,7 +103,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
       {phase === 'quiz' && (
         <div>
           <h2 className="text-2xl font-bold mb-2">✏️ 어휘 퀴즈</h2>
-          <p className="text-gray-500 mb-6">5문제 모두 골라야 제출할 수 있어!</p>
+          <p className="text-gray-500 mb-6">{words.length}문제 모두 골라야 제출할 수 있어!</p>
           <div className="space-y-6">
             {words.map((w, idx) => (
               <div key={idx} className={`p-6 rounded-3xl shadow-md ${th.card}`}>
@@ -163,6 +165,31 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
 }
 
 // ==========================================
+// 🆕 지문: 문단마다 번호를 붙여 보여 준다 (문제에서 "2문단"이라고 가리키므로)
+// ==========================================
+const listOf = (v) => (Array.isArray(v) ? v : v ? Object.values(v) : []);
+function Passage({ content }) {
+  let paras = listOf(content && content.paragraphs).filter(Boolean);
+  if (!paras.length) paras = String((content && content.passage) || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  if (paras.length <= 1) return <div className="whitespace-pre-wrap leading-relaxed text-gray-700 text-[15px]">{(content && content.passage) || ''}</div>;
+  return (
+    <div className="space-y-3">
+      {paras.map((p, i) => (
+        <div key={i} className="flex gap-2">
+          <span className="flex-shrink-0 text-xs font-black text-gray-400 mt-1 whitespace-nowrap">{i + 1}문단</span>
+          <p className="leading-relaxed text-gray-700 text-[15px]" style={{ textIndent: '0.5em' }}>{p}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+const SKILL_COLOR = { '사실 확인': 'bg-sky-100 text-sky-700', '중심 생각': 'bg-emerald-100 text-emerald-700', '낱말 뜻': 'bg-violet-100 text-violet-700', '추론': 'bg-amber-100 text-amber-700', '구조·평가': 'bg-rose-100 text-rose-700' };
+function SkillTag({ skill }) {
+  if (!skill) return null;
+  return <span className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-full mb-2 ${SKILL_COLOR[skill] || 'bg-gray-100 text-gray-600'}`}>{skill}</span>;
+}
+
+// ==========================================
 // 📖 오늘의 독해 학습
 // ==========================================
 function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue }) {
@@ -182,7 +209,7 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
       }
       const res = await callAPI('getDailyReading', { date: today });
       if (res) {
-        setContent(res);
+        setContent({ ...res, questions: listOf(res.questions) });
         setPhase('quiz');
       }
     })();
@@ -194,7 +221,7 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
     if (!allAnswered || isSubmitting) return;
     setIsSubmitting(true);
     const answerArray = content.questions.map((_, idx) => answers[idx]);
-    const res = await callAPI('submitReadingQuiz', { userId, date: today, answers: answerArray });
+    const res = await callAPI('submitReadingQuiz', { userId, date: today, answers: answerArray, lv: content.lv });
     setIsSubmitting(false);
     if (res) {
       setResult(res);
@@ -226,14 +253,13 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div className={`p-6 rounded-3xl shadow-md ${th.card} lg:sticky lg:top-4`}>
               <h3 className="text-xl font-bold mb-3 text-gray-800">{content.title}</h3>
-              <div className="whitespace-pre-wrap leading-relaxed text-gray-700 text-[15px]">
-                {content.passage}
-              </div>
+              <Passage content={content} />
             </div>
 
             <div className="space-y-6">
               {content.questions.map((q, idx) => (
                 <div key={idx} className={`p-6 rounded-3xl shadow-md ${th.card}`}>
+                  <SkillTag skill={q.skill} />
                   <p className="font-bold text-gray-800 mb-4">{idx + 1}. {q.question}</p>
                   <div className="flex flex-col gap-2">
                     {q.options.map((opt, optIdx) => (
@@ -268,13 +294,12 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div className={`p-6 rounded-3xl shadow-md ${th.card} lg:sticky lg:top-4`}>
               <h3 className="text-xl font-bold mb-3 text-gray-800">{result.title}</h3>
-              <div className="whitespace-pre-wrap leading-relaxed text-gray-700 text-[15px]">
-                {result.passage}
-              </div>
+              <Passage content={result} />
             </div>
             <div className="space-y-4">
-              {result.results.map((r, idx) => (
+              {listOf(result.results).map((r, idx) => (
                 <div key={idx} className={`p-5 rounded-2xl border-2 ${r.isCorrect ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                  <SkillTag skill={r.skill} />
                   <p className="font-bold text-gray-800 mb-2">{idx + 1}. {r.question} — {r.isCorrect ? '✅ 정답' : '❌ 오답'}</p>
                   <p className="text-sm text-green-700">정답: {r.options[r.answerIndex]}</p>
                   {!r.isCorrect && r.studentAnswer !== undefined && (
@@ -298,4 +323,4 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
   );
 }
 
-export { VocabStudy, ReadingStudy };
+export { VocabStudy, ReadingStudy, Passage, SkillTag, SKILL_COLOR };

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { DateSelector } from '../components/common.jsx';
 import { SentenceTip } from '../components/writingKit.jsx';
+import { PublishToggle } from './wall.jsx';
 
 // 🆕 학생이 선생님의 글 댓글에 다는 답글
 function WritingReplyBox({ writingId, initialReply, callAPI, onSaved }) {
@@ -58,7 +59,7 @@ function WritingReplyBox({ writingId, initialReply, callAPI, onSaved }) {
   );
 }
 
-function WritingDetailView({ writing, th, onBack, callAPI }) {
+function WritingDetailView({ writing, th, onBack, callAPI, userId }) {
   const [commentSeenLocal, setCommentSeenLocal] = useState(writing ? writing.commentSeen : true);
   const [replyLocal, setReplyLocal] = useState(writing ? writing.studentReply : '');
   const seenMarkedRef = useRef(false);
@@ -113,6 +114,8 @@ function WritingDetailView({ writing, th, onBack, callAPI }) {
           </div>
         )}
 
+        {writing.final && <PublishToggle writingId={writing.id} userId={userId || writing.userId} callAPI={callAPI} th={th} />}
+
         {writing.feedback && (
           <div className="mt-6 p-5 rounded-2xl bg-purple-50 border border-purple-100">
             <h3 className="font-bold text-purple-900 mb-3">✨ AI 편집장의 피드백</h3>
@@ -157,7 +160,7 @@ function StudentWritingsBrowse({ userId, today, callAPI, th, onBack }) {
   const dayWritings = myWritings.filter(w => w.date === selectedDate);
 
   if (viewingWriting) {
-    return <WritingDetailView writing={viewingWriting} th={th} onBack={() => setViewingWriting(null)} callAPI={callAPI} />;
+    return <WritingDetailView writing={viewingWriting} th={th} onBack={() => setViewingWriting(null)} callAPI={callAPI} userId={userId} />;
   }
 
   return (

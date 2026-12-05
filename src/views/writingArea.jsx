@@ -72,10 +72,11 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
     if (res) { setFeedback(res); setStep('revising'); } else setStep('draft');
     setIsGenerating(false);
   };
+  const [publish, setPublish] = useState(false);   // 🆕 담벼락 공개 (기본 비공개)
   const handleSubmit = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
-    await onComplete({ userId, date: today, type, originalDraft: draftText || currentText, final: currentText, feedback, topic: isGeulttong ? teacherSettings.topic : '' });
+    await onComplete({ userId, date: today, type, originalDraft: draftText || currentText, final: currentText, feedback, topic: isGeulttong ? teacherSettings.topic : '', publish });
     store(saveKey, null);
     setIsSubmitting(false);
   };
@@ -213,6 +214,10 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
 
         {step === 'draft' && (
           <div className="mt-8 flex flex-col items-end gap-3">
+            <label className="flex items-center gap-2 text-sm font-bold text-gray-600 bg-white border border-gray-200 rounded-xl px-3 py-2 cursor-pointer select-none">
+              <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="w-4 h-4" />
+              🌏 담벼락에 공개하기 <span className="font-normal text-gray-400">(안 고르면 선생님과 나만 봐)</span>
+            </label>
             <button disabled={isGenerating} onClick={handleGetFeedback} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg flex items-center gap-2 transition-transform ${isGenerating ? 'bg-gray-400 cursor-not-allowed' : `hover:scale-105 ${th.primary}`}`}>
               {isGenerating ? 'AI가 읽고 있어요...' : '✨ AI 피드백 받기'}
             </button>
@@ -223,6 +228,10 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
         )}
         {step === 'revising' && (
           <div className="mt-8 flex flex-col items-end gap-2">
+            <label className="flex items-center gap-2 text-sm font-bold text-gray-600 bg-white border border-gray-200 rounded-xl px-3 py-2 cursor-pointer select-none">
+              <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="w-4 h-4" />
+              🌏 담벼락에 공개하기 <span className="font-normal text-gray-400">(안 고르면 선생님과 나만 봐)</span>
+            </label>
             {!isRevised && <p className="text-sm text-red-500 font-bold bg-red-50 px-3 py-1 rounded-lg">앗! 글을 조금이라도 수정해야 최종 제출이 가능해!</p>}
             <button disabled={!isRevised || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!isRevised || isSubmitting) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
               {isSubmitting ? '제출 중...' : '✅ 최종 제출하기'}

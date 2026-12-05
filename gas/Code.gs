@@ -132,11 +132,12 @@ function doPost(e) {
       case 'changePassword': needTeacher_(w); result.data = changePassword(p); break;
       case 'resetStudentPassword': needTeacher_(w); result.data = resetStudentPassword(p); break;
       case 'deleteStudentAccount': needTeacher_(w); result.data = deleteStudentAccount(p); break;
-      case 'generateFeedback': result.data = generateFeedback(p.type, p.title, p.text); break;
-      case 'ensureDaily': result.data = ensureDaily_(w.role === 'teacher' ? String(p.year) : w.y, p.date, p.kind); break;
-      case 'regenerateDaily': needTeacher_(w); result.data = regenerateDaily_(String(p.year), p.date, p.kind); break;
-      case 'submitQuiz': result.data = submitQuiz_(w, p.kind, p.date, p.answers); break;
-      case 'generateTopic': needTeacher_(w); result.data = generateTopic_(p); break;
+      case 'generateFeedback': result.data = generateFeedback(p.type, p.title, p.text, gradeOf_(w.role === 'teacher' ? String(p.year || currentYear_()) : w.y)); break;
+      case 'ensureDaily': result.data = ensureDaily_(w.role === 'teacher' ? String(p.year) : w.y, p.date, p.kind, p.lv); break;
+      case 'getDailyFull': needTeacher_(w); result.data = ensureDailyFull_(String(p.year), p.date, p.kind, p.lv); break;
+      case 'regenerateDaily': needTeacher_(w); result.data = regenerateDaily_(String(p.year), p.date, p.kind, p.lv); break;
+      case 'submitQuiz': result.data = submitQuiz_(w, p.kind, p.date, p.answers, p.lv); break;
+      case 'generateTopic': needTeacher_(w); result.data = generateTopic_(p, gradeOf_(String(p.year || currentYear_()))); break;
       default: throw new Error('알 수 없는 액션입니다.');
     }
   } catch (error) {
@@ -227,7 +228,12 @@ function deleteStudentAccount(p) {
   const y = String(p.year), sid = String(p.userId || '');
   if (!sid) throw new Error('삭제할 학생 아이디가 없습니다.');
   const up = {};
-  up['students/' + sid] = null; up['roster/' + sid] = null; up['writings/' + sid] = null; up['writeIdx/' + sid] = null; up['quiz/' + sid] = null;
+  up['students/' + sid] = null; up['roster/' + sid] = null; up['writings/' + sid] = null; up['writeIdx/' + sid] = null; up['quiz/' + sid] = null; up['levels/' + sid] = null;
+  /* 담벼락: 이 학생 글과 그 댓글, 이 학생이 친구 글에 단 댓글 */
+  const wall = db_('get', 'years/' + y + '/wall') || {};
+  Object.keys(wall).forEach(wid => { if (wall[wid] && wall[wid].sid === sid) { up['wall/' + wid] = null; up['wallComments/' + wid] = null; } });
+  const wc = db_('get', 'years/' + y + '/wallComments') || {};
+  Object.keys(wc).forEach(wid => Object.keys(wc[wid] || {}).forEach(cid => { if (wc[wid][cid] && wc[wid][cid].sid === sid && up['wallComments/' + wid] !== null) up['wallComments/' + wid + '/' + cid] = null; }));
   const moodDates = db_('get', 'years/' + y + '/moods', undefined, 'shallow=true') || {};
   Object.keys(moodDates).forEach(d => { up['moods/' + d + '/' + sid] = null; });
   const sumDates = db_('get', 'years/' + y + '/quizSummary', undefined, 'shallow=true') || {};
@@ -297,10 +303,11 @@ const FEEDBACK_CRITERIA = {
 /** 모든 글 종류에 공통으로 보는 기준 (2026-12 추가: 문해력·문장력·구조) */
 const COMMON_CRITERIA = "문단마다 중심 문장과 이를 뒷받침하는 문장이 있는지, 문단과 문단이 이어주는 말로 자연스럽게 이어지는지, 너무 길거나 주어와 서술어가 어울리지 않는 문장은 없는지";
 
-function generateFeedback(type, title, text) {
+function generateFeedback(type, title, text, g) {
+  g = g || 5;
   const criteria = FEEDBACK_CRITERIA[type] || FEEDBACK_CRITERIA.geulttong;
   const common = type === 'geulttong' ? '' : '\n  그리고 공통 기준도 함께 봐주세요: ' + COMMON_CRITERIA;
-  const prompt = '학생이 작성한 [' + title + '] 초안입니다. 초등학교 5학년 눈높이에 맞춰 친절하고 다정한 "~거야, ~해봐" 어투로 피드백해주세요.' +
+  const prompt = '학생이 작성한 [' + title + '] 초안입니다. ' + gradeName_(g) + ' 눈높이에 맞춰 친절하고 다정한 "~거야, ~해봐" 어투로 피드백해주세요.' +
     '\n  이 글의 종류(' + title + ')에서 특히 중요한 다음 기준을 중심으로 살펴봐주세요: ' + criteria + common +
     '\n  중요: 학생 글을 대신 고쳐 쓰거나 완성된 문장을 제시하지 마세요. 학생이 스스로 생각해서 고치도록 질문과 방향만 주세요.' +
     '\n  sentenceTip에는 학생 글에서 고치면 좋을 문장 하나를 글자 그대로 옮기고(quote), 그 문장을 어떻게 다듬을지 스스로 생각하게 하는 질문 하나(question)를 적어주세요.' +
@@ -334,18 +341,19 @@ function pickRandom_(arr, n) {
 }
 
 /**
- * p.mode: 'db'  → 주제 DB에서 하나 뽑아 5학년에 맞게 다듬고 비계를 붙인다 (생각은 그대로, 맞춤법만 바로잡기)
+ * p.mode: 'db'  → 주제 DB에서 하나 뽑아 그 학년에 맞게 다듬고 비계를 붙인다 (생각은 그대로, 맞춤법만 바로잡기)
  *         'new' → DB 주제들의 분위기를 참고해 새 주제를 만든다
  * p.keyword: (선택) 계절·행사 등 반영할 낱말.  p.exclude: 최근에 쓴 DB 번호들 (다시 안 뽑게)
  */
-function generateTopic_(p) {
+function generateTopic_(p, g) {
+  g = g || 5;
   const db = topicDb_();
   if (!db.length) throw new Error('주제 DB 시트에 주제가 없어요.');
   const keyword = String(p.keyword || '').trim().slice(0, 30);
   const exclude = (p.exclude || []).map(String);
   let picked = null, prompt;
   const common =
-    '\n\n초등학교 5학년이 "글똥누기"(5~10분 동안 자유롭게 생각을 펼쳐 쓰는 짧은 글)로 쓸 주제와 글쓰기 도움을 만들어주세요.' +
+    '\n\n' + gradeName_(g) + ' 학생이 "글똥누기"(5~10분 동안 자유롭게 생각을 펼쳐 쓰는 짧은 글)로 쓸 주제와 글쓰기 도움을 만들어주세요.' +
     '\n조건:' +
     '\n- topic: 아이에게 말을 거는 한 문장 (40자 이내, 맞춤법 정확하게)' +
     '\n- tips: 어떻게 쓰면 좋을지 한두 문장, "~해 봐" 말투' +
@@ -375,7 +383,43 @@ function generateTopic_(p) {
   };
 }
 
-/* ═════════════════════ 오늘의 어휘·독해 (기존 프롬프트 그대로) ═════════════════════ */
+/* ═════════════════════ 🆕 학년·수준 (2026-12) ═════════════════════
+ * 학년: years/{y}/config/grade (1~6, 없으면 5) — 선생님 설정에서 바꿈. 모든 AI 프롬프트가 이 학년을 기준으로 한다.
+ * 수준: years/{y}/levels/{sid} = {auto, manual, pct, n, at}   (lo=하, mid=중, hi=상)
+ *   - auto는 채점할 때마다 최근 어휘·독해 10번의 정답률로 다시 계산 (화면의 src/lib/level.js와 같은 규칙)
+ *   - manual이 있으면 그걸 쓴다 (선생님이 고정)
+ *   - 오늘의 어휘·독해는 수준별로 하나씩만 만든다 (반 전체 3벌까지). 아무도 안 쓰는 수준은 만들지 않는다
+ */
+const LEVELS = ['lo', 'mid', 'hi'];
+function checkLevel_(lv) { return LEVELS.indexOf(lv) >= 0 ? lv : 'mid'; }
+function gradeOf_(y) {
+  const g = Number(db_('get', 'years/' + y + '/config/grade'));
+  return g >= 1 && g <= 6 ? g : 5;
+}
+function gradeName_(g) { return g >= 7 ? '중학교 ' + (g - 6) + '학년' : '초등학교 ' + g + '학년'; }
+/** 학년 + 수준 → 프롬프트에 넣을 설명 */
+function levelDesc_(g, lv) {
+  if (lv === 'lo') return gradeName_(g) + ' 학생 중 읽기·어휘가 아직 어려운 아이들용. ' + (g > 1 ? gradeName_(g - 1) + ' 수준에 가까운 ' : '') + '쉬운 낱말과 짧은 문장(한 문장 30자 안팎)으로 쓰고, 어려운 낱말은 문장 안에서 뜻이 드러나게 해 주세요.';
+  if (lv === 'hi') return gradeName_(g) + ' 학생 중 읽기를 잘하는 아이들용. ' + gradeName_(g + 1) + ' 수준의 어휘와 조금 더 긴 문장, 생각을 깊게 하게 하는 내용으로 써 주세요.';
+  return gradeName_(g) + ' 교과서 수준에 맞춰 주세요.';
+}
+/** 학년·수준별 지문 길이(글자 수)와 문단 수 */
+function readingSize_(g, lv) {
+  const base = g <= 2 ? [250, 400] : g <= 4 ? [400, 650] : [600, 900];
+  const k = lv === 'lo' ? 0.7 : lv === 'hi' ? 1.3 : 1;
+  const paras = lv === 'lo' ? '3' : lv === 'hi' ? '4~5' : '3~4';
+  return { min: Math.round(base[0] * k / 10) * 10, max: Math.round(base[1] * k / 10) * 10, paras: paras };
+}
+/** 문해력 문항 5가지 (독해 문제는 하나씩 꼭 들어간다) */
+const LITERACY_SKILLS = [
+  ['사실 확인', '글에 직접 나온 내용을 정확히 찾는 문제 (몇 문단에 근거가 있는지 해설에 밝히기)'],
+  ['중심 생각', '글 전체나 한 문단의 중심 내용·주제를 파악하는 문제'],
+  ['낱말 뜻', '글 속 낱말이 이 문맥에서 어떤 뜻으로 쓰였는지 묻는 문제 (사전 뜻이 아니라 문맥 뜻)'],
+  ['추론', '글에 직접 쓰지 않았지만 근거를 들어 짐작할 수 있는 내용(까닭·마음·결과)을 묻는 문제'],
+  ['구조·평가', '문단과 문단의 관계(원인-결과, 비교, 차례 등)나 글쓴이의 생각·주장이 타당한지, 내 삶에 어떻게 적용할지를 판단하는 문제']
+];
+
+/* ═════════════════════ 오늘의 어휘·독해 ═════════════════════ */
 function shuffleOptionsKeepingAnswer(options, answerIndex) {
   const order = options.map((_, i) => i);
   for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
@@ -390,14 +434,16 @@ function shuffleReadingAnswers(content) {
   return content;
 }
 
-function generateDailyVocabContent() {
-  const prompt = `초등학교 5학년 학생을 위한 오늘의 어휘 학습 자료를 만들어주세요. 국어 교과 수준에 맞는 유익한 단어 5개를 골라, 다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
+function generateDailyVocabContent(g, lv) {
+  const prompt = `${gradeName_(g)} 학생을 위한 오늘의 어휘 학습 자료를 만들어주세요.
+수준: ${levelDesc_(g, lv)}
+국어 교과 수준에 맞는 유익한 단어 5개를 골라, 다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
 
 {
   "words": [
     {
       "word": "단어",
-      "meaning": "초등학생이 이해하기 쉬운 뜻풀이",
+      "meaning": "이 학년 아이가 이해하기 쉬운 뜻풀이",
       "example": "그 단어가 자연스럽게 쓰인 예문 한 문장",
       "quiz": {
         "question": "이 단어의 뜻이나 쓰임을 확인하는 문제",
@@ -411,11 +457,14 @@ function generateDailyVocabContent() {
 주의사항:
 - words 배열에는 정확히 5개의 단어를 담으세요
 - 단어는 서로 겹치지 않게 다양하게 선정하세요 (순우리말, 한자어, 관용 표현 등 골고루)
+- 퀴즈는 뜻 외우기만 묻지 말고, 문장 속에서 알맞게 쓰였는지 고르는 문제도 섞으세요
 - options는 정확히 5개이며, answerIndex는 0부터 시작하는 정답 인덱스입니다
 - 오답 보기도 그럴듯하게 만들어서 변별력 있게 하세요
-- 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요 (계속 같은 번호가 정답이 되지 않도록)
+- 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요
 - 예문에 사람 이름이 필요하면 대명사('나', '친구') 대신 실제 유명 연예인·운동선수 이름을 자유롭게 사용하세요 (예: 아이유, 손흥민 등). 단, 그 인물에 대한 사실적 주장, 논란이 될 수 있는 내용, 부정적인 설정은 절대 넣지 말고 그냥 이름표처럼만 사용하세요`;
-  return shuffleVocabAnswers(callGemini(prompt));
+  const out = callGemini(prompt);
+  if (!out || !Array.isArray(out.words) || !out.words.length) throw new Error('AI가 어휘를 제대로 만들지 못했어요. 다시 눌러 주세요.');
+  return shuffleVocabAnswers(out);
 }
 
 const READING_GENRES = {
@@ -431,92 +480,157 @@ function getWeekdayFromDateString(dateStr) {
   const parts = String(dateStr).split('-').map(Number);
   return new Date(parts[0], parts[1] - 1, parts[2]).getDay();
 }
-function generateDailyReadingContent(date) {
+/** 문단 배열 정리: 빈 문단 빼고, 문단 안 줄바꿈은 띄어쓰기로 */
+function cleanParas_(arr) {
+  return (Array.isArray(arr) ? arr : []).map(p => String(p || '').replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean);
+}
+function generateDailyReadingContent(date, g, lv) {
   const genre = READING_GENRES[getWeekdayFromDateString(date)] || READING_GENRES[1];
-  const prompt = `초등학교 5학년 학생을 위한 오늘의 독해 학습 자료를 만들어주세요. 오늘은 반드시 다음 장르로 지문을 창작해주세요: [${genre.name}] — ${genre.desc}
-300~500자 분량의 짧고 흥미로운 지문을 완전히 새로 창작하고, 그 지문에 대한 이해도를 확인하는 문제 3개를 만들어주세요. 다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
+  const size = readingSize_(g, lv);
+  const skills = LITERACY_SKILLS.map((s, i) => (i + 1) + '번 [' + s[0] + '] ' + s[1]).join('\n');
+  const prompt = `${gradeName_(g)} 학생을 위한 오늘의 독해 학습 자료를 만들어주세요. 오늘은 반드시 다음 장르로 지문을 창작해주세요: [${genre.name}] — ${genre.desc}
+수준: ${levelDesc_(g, lv)}
 
+[지문]
+- 전체 ${size.min}~${size.max}자, 반드시 ${size.paras}개 문단으로 나누어 쓰세요 (최소 3문단).
+- 문단마다 중심 생각이 하나씩 있고, 문단과 문단이 자연스럽게 이어지게 쓰세요 (처음-가운데-끝 구조가 보이게).
+- paragraphs 배열에 문단을 하나씩 담으세요. 문단 안에는 줄바꿈을 넣지 마세요.
+
+[문제] 문해력을 재는 5문제를 아래 순서대로 하나씩 만드세요. skill에는 [ ] 안의 이름을 그대로 적으세요.
+${skills}
+- 문제에서 특정 문단을 가리킬 때는 "2문단"처럼 문단 번호로 말하세요.
+- 답은 반드시 지문에 근거가 있어야 하고, 배경지식만으로 풀 수 있는 문제는 피하세요.
+- explanation에는 정답의 근거가 몇 문단의 어떤 내용인지 밝혀 주세요.
+
+다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
 {
   "title": "지문 제목",
-  "passage": "지문 전체 내용",
+  "paragraphs": ["1문단", "2문단", "3문단"],
   "questions": [
-    {
-      "question": "문제 내용",
-      "options": ["보기1", "보기2", "보기3", "보기4", "보기5"],
-      "answerIndex": 0,
-      "explanation": "정답인 이유를 간단히 설명 (채점 후 학생에게 보여줄 해설)"
-    }
+    { "skill": "사실 확인", "question": "문제 내용", "options": ["보기1", "보기2", "보기3", "보기4", "보기5"], "answerIndex": 0, "explanation": "정답 근거 (몇 문단인지 포함)" }
   ]
 }
 
 주의사항:
-- questions 배열에는 정확히 3개의 문제를 담으세요
+- questions 배열에는 정확히 5개의 문제를 담으세요
 - 지문은 기존 도서나 저작물을 베끼지 말고 완전히 새로 창작하세요
-- 반드시 위에서 지정한 장르([${genre.name}])에 맞는 형식과 분위기로 써주세요
-- 문제 유형을 다양하게 구성하세요 (사실적 이해, 어휘 뜻 파악, 추론적 이해 등)
 - options는 정확히 5개이며, answerIndex는 0부터 시작하는 정답 인덱스입니다
-- 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요 (계속 같은 번호가 정답이 되지 않도록)
+- 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요
 - 지문에 등장인물 이름이 필요하면 대명사('나', '친구') 대신 실제 유명 연예인·운동선수 이름을 자유롭게 사용하세요 (예: 아이유, 손흥민 등). 단, 그 인물에 대한 사실적 주장, 논란이 될 수 있는 내용, 부정적인 설정은 절대 넣지 말고 그냥 이름표처럼만 사용하세요`;
-  return shuffleReadingAnswers(callGemini(prompt));
+  let out = null;
+  for (let tries = 0; tries < 2; tries++) {
+    out = callGemini(prompt);
+    let paras = cleanParas_(out && out.paragraphs);
+    if (paras.length < 3 && out && out.passage) paras = cleanParas_(String(out.passage).split(/\n\s*\n|\n/));
+    if (paras.length >= 3 && Array.isArray(out.questions) && out.questions.length >= 3) { out.paragraphs = paras; break; }
+    out = null;
+  }
+  if (!out) throw new Error('AI가 문단을 제대로 나누지 못했어요. 다시 눌러 주세요.');
+  out.passage = out.paragraphs.join('\n\n');
+  out.questions = out.questions.slice(0, 5).map((q, i) => Object.assign({}, q, { skill: String(q.skill || (LITERACY_SKILLS[i] || ['기타'])[0]).trim() }));
+  return shuffleReadingAnswers(out);
 }
 
 function stripVocab_(c) {
   return { words: c.words.map(w => ({ word: w.word, meaning: w.meaning, example: w.example, quiz: { question: w.quiz.question, options: w.quiz.options } })) };
 }
 function stripReading_(c) {
-  return { title: c.title, passage: c.passage, questions: c.questions.map(q => ({ question: q.question, options: q.options })) };
+  const out = { title: c.title, passage: c.passage, questions: c.questions.map(q => ({ question: q.question, options: q.options, skill: q.skill || '' })) };
+  if (c.paragraphs) out.paragraphs = c.paragraphs;
+  return out;
 }
 function checkKind_(kind) { if (kind !== 'vocab' && kind !== 'reading') throw new Error('알 수 없는 학습 종류예요.'); }
 function checkDate_(date) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('날짜 형식이 이상해요.'); }
+/** 수준별 저장 위치: private/daily/{y}/{date}/lv/{lv}/{kind} (정답 포함), years/{y}/daily/{date}/lv/{lv}/{kind} (학생용) */
+function dailyPaths_(y, date, kind, lv) {
+  return { full: 'private/daily/' + y + '/' + date + '/lv/' + lv + '/' + kind, pub: 'years/' + y + '/daily/' + date + '/lv/' + lv + '/' + kind };
+}
 
 /** 정답 포함 원본은 private에, 학생용(정답 뺀 것)은 years/○/daily에 저장. 동시에 여러 명이 열어도 한 번만 만든다 */
-function ensureDaily_(y, date, kind) {
-  checkKind_(kind); checkDate_(date);
-  const full = db_('get', 'private/daily/' + y + '/' + date + '/' + kind);
-  if (full) return kind === 'vocab' ? stripVocab_(full) : stripReading_(full);
-  const lock = LockService.getScriptLock(); lock.waitLock(60000);
+function ensureDailyFull_(y, date, kind, lv) {
+  checkKind_(kind); checkDate_(date); lv = checkLevel_(lv);
+  const P = dailyPaths_(y, date, kind, lv);
+  const full = db_('get', P.full);
+  if (full) return full;
+  const lock = LockService.getScriptLock(); lock.waitLock(90000);
   try {
-    const again = db_('get', 'private/daily/' + y + '/' + date + '/' + kind);
-    const content = again || (kind === 'vocab' ? generateDailyVocabContent() : generateDailyReadingContent(date));
-    const pub = kind === 'vocab' ? stripVocab_(content) : stripReading_(content);
-    if (!again) {
-      db_('put', 'private/daily/' + y + '/' + date + '/' + kind, content);
-      db_('put', 'years/' + y + '/daily/' + date + '/' + kind, pub);
-    }
-    return pub;
+    const again = db_('get', P.full);
+    if (again) return again;
+    const g = gradeOf_(y);
+    const content = kind === 'vocab' ? generateDailyVocabContent(g, lv) : generateDailyReadingContent(date, g, lv);
+    content.level = lv; content.grade = g;
+    db_('put', P.full, content);
+    db_('put', P.pub, kind === 'vocab' ? stripVocab_(content) : stripReading_(content));
+    return content;
   } finally { lock.releaseLock(); }
 }
-function regenerateDaily_(y, date, kind) {
+function ensureDaily_(y, date, kind, lv) {
+  const c = ensureDailyFull_(y, date, kind, lv);
+  const pub = kind === 'vocab' ? stripVocab_(c) : stripReading_(c);
+  pub.lv = checkLevel_(lv);
+  return pub;
+}
+/** 선생님: 오늘 것을 다시 만들기. lv를 주면 그 수준만, 안 주면 세 수준 모두 지운다(학생이 열 때 다시 만들어짐) */
+function regenerateDaily_(y, date, kind, lv) {
   checkKind_(kind); checkDate_(date);
-  db_('delete', 'private/daily/' + y + '/' + date + '/' + kind);
+  const list = lv ? [checkLevel_(lv)] : LEVELS;
+  list.forEach(l => { const P = dailyPaths_(y, date, kind, l); db_('delete', P.full); db_('delete', P.pub); });
+  db_('delete', 'private/daily/' + y + '/' + date + '/' + kind);   // 예전(수준 없던) 자료도 지움
   db_('delete', 'years/' + y + '/daily/' + date + '/' + kind);
-  return ensureDaily_(y, date, kind);
+  return lv ? ensureDaily_(y, date, kind, lv) : { cleared: true };
 }
 function gradeResults_(kind, content, answers) {
   if (kind === 'vocab') {
     return content.words.map((w, i) => ({ word: w.word, meaning: w.meaning, example: w.example, question: w.quiz.question,
       options: w.quiz.options, answerIndex: w.quiz.answerIndex, studentAnswer: answers[i], isCorrect: answers[i] === w.quiz.answerIndex }));
   }
-  return content.questions.map((q, i) => ({ question: q.question, options: q.options, answerIndex: q.answerIndex,
+  return content.questions.map((q, i) => ({ question: q.question, options: q.options, answerIndex: q.answerIndex, skill: q.skill || '',
     explanation: q.explanation, studentAnswer: answers[i], isCorrect: answers[i] === q.answerIndex }));
 }
-function submitQuiz_(w, kind, date, answers) {
+function submitQuiz_(w, kind, date, answers, lv) {
   if (w.role !== 'student') throw new Error('학생만 제출할 수 있어요.');
   checkKind_(kind); checkDate_(date);
   const base = 'years/' + w.y + '/quiz/' + w.sid + '/' + date + '/' + kind;
   if (db_('get', base + '/completed')) throw new Error(kind === 'vocab' ? "오늘 어휘 학습은 이미 완료했어요! 내일 또 도전해볼까? 😊" : "오늘 독해 학습은 이미 완료했어요! 내일 또 도전해볼까? 😊");
-  const content = db_('get', 'private/daily/' + w.y + '/' + date + '/' + kind);
+  /* 학생이 받은 수준의 문제로 채점 (중간에 수준이 바뀌어도 받은 문제와 맞게). 예전(수준 없던) 자료도 받아 준다 */
+  let level = lv ? checkLevel_(lv) : '';
+  let content = level ? db_('get', dailyPaths_(w.y, date, kind, level).full) : null;
+  if (!content) { content = db_('get', 'private/daily/' + w.y + '/' + date + '/' + kind); if (content) level = ''; }
   if (!content) throw new Error('오늘의 문제를 먼저 열어줘.');
   const ans = (answers || []).map(a => (a === null || a === undefined ? -1 : Number(a)));
   const results = gradeResults_(kind, content, ans);
   const score = results.filter(r => r.isCorrect).length;
   const out = { completed: true, score: score, total: results.length, results: results, answers: ans, at: new Date().toISOString() };
-  if (kind === 'reading') { out.title = content.title; out.passage = content.passage; }
+  if (level) out.lv = level;
+  if (kind === 'reading') { out.title = content.title; out.passage = content.passage; if (content.paragraphs) out.paragraphs = content.paragraphs; }
   const up = {};
   up['quiz/' + w.sid + '/' + date + '/' + kind] = out;
-  up['quizSummary/' + date + '/' + kind + '/' + w.sid] = score;
+  up['quizSummary/' + date + '/' + kind + '/' + w.sid] = { score: score, total: results.length, lv: level || 'mid' };
   db_('patch', 'years/' + w.y, up);
+  try { updateLevel_(w.y, w.sid); } catch (e) {}
   return out;
+}
+
+/** 최근 어휘·독해 기록으로 자동 수준 계산 — src/lib/level.js의 computeLevel과 같은 규칙 */
+function computeLevel_(quizBySid, prevAuto) {
+  const recs = [];
+  Object.keys(quizBySid || {}).forEach(d => ['vocab', 'reading'].forEach(k => {
+    const q = quizBySid[d] && quizBySid[d][k];
+    if (q && q.completed && Number(q.total) > 0) recs.push({ d: d, s: Number(q.score) || 0, t: Number(q.total) });
+  }));
+  recs.sort((a, b) => (a.d < b.d ? 1 : -1));
+  const last = recs.slice(0, 10);
+  if (last.length < 4) return { auto: 'mid', pct: null, n: last.length };
+  const pct = last.reduce((a, r) => a + r.s, 0) / last.reduce((a, r) => a + r.t, 0);
+  let auto = pct >= 0.85 ? 'hi' : pct < 0.55 ? 'lo' : 'mid';
+  if (prevAuto === 'hi' && pct >= 0.78) auto = 'hi';        // 경계에서 오락가락하지 않게
+  if (prevAuto === 'lo' && pct < 0.62) auto = 'lo';
+  return { auto: auto, pct: Math.round(pct * 100), n: last.length };
+}
+function updateLevel_(y, sid) {
+  const cur = db_('get', 'years/' + y + '/levels/' + sid) || {};
+  const r = computeLevel_(db_('get', 'years/' + y + '/quiz/' + sid), cur.auto);
+  db_('patch', 'years/' + y + '/levels/' + sid, { auto: r.auto, pct: r.pct, n: r.n, at: new Date().toISOString() });
 }
 
 /* ═════════════════════ 시트 → Firebase 이사 (편집기에서 한 번 실행) ═════════════════════ */

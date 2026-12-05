@@ -12,6 +12,7 @@ import { WritingArea } from './views/writingArea.jsx';
 import { VocabStudy, ReadingStudy } from './views/study.jsx';
 import { TeacherDashboard } from './views/teacher.jsx';
 import { SurveyForm } from './views/survey.jsx';
+import { WallView } from './views/wall.jsx';
 import { runAction, setSession, clearSession, loadMeta, getViewYear, setViewYear, getMeta, notiKey } from './lib/api.js';
 import { focusEl } from './lib/focus.js';
 import { CONFIG_OK, login as fbLogin, logout as fbLogout, watchAuth, whoAmI, fbGet } from './lib/firebase.js';
@@ -35,6 +36,7 @@ function App() {
   const [viewingWriting, setViewingWriting] = useState(null);
   const [moodDetailDate, setMoodDetailDate] = useState(null);
   const [openSurvey, setOpenSurvey] = useState(null);
+  const [wallFocus, setWallFocus] = useState(null);   // 🆕 담벼락 알림 → 그 글로
   const [notifications, setNotifications] = useState([]);
   const [hiddenNotis, setHiddenNotis] = useState([]);   // 🆕 지운 알림 (지워야 안 보임)
   const visibleNotis = notifications.filter(n => hiddenNotis.indexOf(notiKey(n.key)) < 0);
@@ -317,11 +319,13 @@ function App() {
             onOpenMoodComment={openMoodComment}
             onOpenMoodDetail={(d) => { setMoodDetailDate(d); setView('moodDetail'); }}
             onOpenSurvey={(sv) => { setOpenSurvey(sv); setView('survey'); }}
+            onOpenWall={(wid) => { setWallFocus(wid || null); setView('wall'); }}
             th={th}
           />
         )}
-        {view === 'writing' && <WritingArea type={selectedWritingType} userId={currentUser.id} today={today} teacherSettings={teacherSettings} callAPI={callAPI} onComplete={async (data) => { const res = await callAPI('saveWriting', data); if (res) { goStudentMenu(); alertMsg("멋진 글을 제출했어! 내일 또 만나자!"); } }} onBack={goStudentMenu} th={th} />}
-        {view === 'viewWriting' && <WritingDetailView writing={viewingWriting} th={th} onBack={goStudentMenu} callAPI={callAPI} />}
+        {view === 'writing' && <WritingArea type={selectedWritingType} userId={currentUser.id} today={today} teacherSettings={teacherSettings} callAPI={callAPI} onComplete={async (data) => { const res = await callAPI('saveWriting', data); if (res) { let pub = false; if (data.publish && res.data && res.data.id) pub = !!(await callAPI('publishWriting', { writingId: res.data.id })); goStudentMenu(); alertMsg(pub ? "멋진 글을 제출하고 담벼락에도 올렸어!" : "멋진 글을 제출했어! 내일 또 만나자!", null, true); } }} onBack={goStudentMenu} th={th} />}
+        {view === 'viewWriting' && <WritingDetailView writing={viewingWriting} th={th} onBack={goStudentMenu} callAPI={callAPI} userId={currentUser.id} />}
+        {view === 'wall' && <WallView key={wallFocus || 'wall'} role="student" userId={currentUser.id} callAPI={callAPI} th={th} onBack={goStudentMenu} focusWid={wallFocus} alertMsg={alertMsg} />}
         {view === 'survey' && openSurvey && <SurveyForm key={openSurvey.month} userId={currentUser.id} survey={openSurvey} callAPI={callAPI} th={th} onBack={goStudentMenu} onDone={() => { alertMsg('설문을 냈어! 솔직하게 답해 줘서 고마워.', null, true); goStudentMenu(); }} />}
         {view === 'moodDetail' && <MoodDetailView key={moodDetailDate} userId={currentUser.id} date={moodDetailDate} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
         {view === 'myWritingsBrowse' && <StudentWritingsBrowse userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} />}

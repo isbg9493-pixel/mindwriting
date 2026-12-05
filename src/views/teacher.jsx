@@ -6,6 +6,8 @@ import { loadMeta, saveMeta } from '../lib/api.js';
 import { focusEl } from '../lib/focus.js';
 import { TopicMaker } from './topicMaker.jsx';
 import { SurveyAdmin } from './surveyAdmin.jsx';
+import { StudyAdmin, GradeSetting } from './studyAdmin.jsx';
+import { WallView } from './wall.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
 function YearManager({ viewYear, onChangeYear, alertMsg }) {
@@ -207,10 +209,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
   const [rangeMode, setRangeMode] = useState(false);
   const [rangeStart, setRangeStart] = useState(addDays(today, -2));
   const [rangeEnd, setRangeEnd] = useState(today);
-  const [vocabLogs, setVocabLogs] = useState([]);
-  const [readingLogs, setReadingLogs] = useState([]);
-  const [vocabRegenLoading, setVocabRegenLoading] = useState(false);
-  const [readingRegenLoading, setReadingRegenLoading] = useState(false);
+  const [wallFocus, setWallFocus] = useState(null);   // 🆕 담벼락 알림 → 그 글
+  const [wallSeen, setWallSeen] = useState(null);
 
   const [topicBank, setTopicBank] = useState([]);
   const [bulkTopicsText, setBulkTopicsText] = useState('');
@@ -325,38 +325,22 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         onClick: () => goWriting(w)
       });
     });
+    (data.wallComments || []).forEach(c => {
+      items.push({
+        key: 'wallc-' + c.id,
+        label: `🧱 ${c.name} → ${c.postName || '친구'} 담벼락 글에 댓글`,
+        preview: c.text,
+        at: formatDateTime(c.at),
+        seen: wallSeen == null ? true : (!!wallSeen && String(c.at) <= String(wallSeen)),
+        sortKey: c.at || '',
+        onClick: () => { setWallFocus(c.wid); setActiveTab('wall'); }
+      });
+    });
     items.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
     onNotifications(items.slice(0, 60));
-  }, [data]);
-
-  useEffect(() => {
-    callAPI('getVocabLogsForDate', { date: selectedDate }).then(res => { if (res) setVocabLogs(res); });
-    callAPI('getReadingLogsForDate', { date: selectedDate }).then(res => { if (res) setReadingLogs(res); });
-  }, [selectedDate]);
-
-  const handleRegenerateVocab = async () => {
-    const already = vocabLogs.length;
-    const msg = already > 0
-      ? `이미 ${already}명이 오늘 어휘를 완료했어요. 지금 다시 만들면 그 학생들 결과 화면이 새 문제와 안 맞을 수 있어요. 그래도 다시 만들까요?`
-      : "오늘의 어휘를 새로 만들까요? 기존 내용은 사라져요.";
-    if (!confirm(msg)) return;
-    setVocabRegenLoading(true);
-    const res = await callAPI('regenerateDailyVocab', { date: selectedDate });
-    setVocabRegenLoading(false);
-    if (res) alertMsg("어휘 콘텐츠를 새로 만들었어요!");
-  };
-
-  const handleRegenerateReading = async () => {
-    const already = readingLogs.length;
-    const msg = already > 0
-      ? `이미 ${already}명이 오늘 독해를 완료했어요. 지금 다시 만들면 그 학생들 결과 화면이 새 문제와 안 맞을 수 있어요. 그래도 다시 만들까요?`
-      : "오늘의 독해를 새로 만들까요? 기존 내용은 사라져요.";
-    if (!confirm(msg)) return;
-    setReadingRegenLoading(true);
-    const res = await callAPI('regenerateDailyReading', { date: selectedDate });
-    setReadingRegenLoading(false);
-    if (res) alertMsg("독해 콘텐츠를 새로 만들었어요!");
-  };
+  }, [data, wallSeen]);
+  useEffect(() => { callAPI('getWallSeen').then(v => setWallSeen(v || '')); }, []);
+  useEffect(() => { if (activeTab === 'wall') setWallSeen(new Date().toISOString()); }, [activeTab]);
 
   const writingDates = useMemo(() => {
     const set = new Set();
@@ -571,7 +555,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
       <div className="flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
         <button onClick={()=>setActiveTab('moods')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>감정 카테고리</button>
         <button onClick={()=>setActiveTab('writings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>글 모아보기 (스플릿 뷰)</button>
-        <button onClick={()=>setActiveTab('vocabReading')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해 현황</button>
+        <button onClick={()=>setActiveTab('vocabReading')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해·수준</button>
+        <button onClick={()=>{ setWallFocus(null); setActiveTab('wall'); }} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='wall'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>담벼락</button>
         <button onClick={()=>setActiveTab('survey')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
         <button onClick={()=>setActiveTab('settings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
       </div>
@@ -903,6 +888,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                                   <span className={`text-sm font-bold text-white px-4 py-2 rounded-full ${th.primary} shadow-sm`}>{typeInfo.icon} {typeInfo.title}</span>
                                   {rangeMode && <span className="text-xs font-bold bg-gray-100 text-gray-500 px-3 py-1 rounded-full">{w?.date}</span>}
                                   {hasComment && <span className="text-xs font-bold bg-indigo-100 text-indigo-600 px-3 py-1 rounded-full">💬 댓글완료</span>}
+                                  {w?.isPublic && <span className="text-xs font-bold bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full">🌏 담벼락 공개</span>}
                                 </div>
 
                                 {w?.type === 'geulttong' && (
@@ -971,82 +957,15 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
         {activeTab === 'survey' && <SurveyAdmin callAPI={callAPI} alertMsg={alertMsg} students={students} />}
 
-        {activeTab === 'vocabReading' && (
-          <div className="animate-fade-in space-y-6">
-            <p className="text-sm font-bold text-gray-500">📅 {selectedDate} 기준 현황이에요. 상단 날짜 선택기로 다른 날짜도 볼 수 있어요.</p>
+        {activeTab === 'vocabReading' && <StudyAdmin callAPI={callAPI} alertMsg={alertMsg} students={students} selectedDate={selectedDate} />}
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-lg font-bold text-gray-800">🔤 오늘의 어휘</h3>
-                  <button disabled={vocabRegenLoading} onClick={handleRegenerateVocab} className={`text-xs font-bold px-3 py-2 rounded-lg text-white ${vocabRegenLoading ? 'bg-gray-400' : 'bg-purple-500 hover:bg-purple-600'}`}>
-                    {vocabRegenLoading ? '생성 중...' : '🔄 새로 생성'}
-                  </button>
-                </div>
-                <div className="flex items-center gap-3 mb-4 p-4 bg-white rounded-xl border border-gray-100">
-                  <span className="text-2xl font-black text-blue-600">{vocabLogs.length}</span>
-                  <span className="text-gray-400 font-bold">/ {students.length}명 완료</span>
-                  {vocabLogs.length > 0 && (
-                    <span className="ml-auto text-sm font-bold text-gray-500">
-                      평균 {(vocabLogs.reduce((sum, l) => sum + Number(l.score || 0), 0) / vocabLogs.length).toFixed(1)}/5점
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
-                  {students.map(s => {
-                    const log = vocabLogs.find(l => String(l.userId) === String(s?.id));
-                    return (
-                      <div key={s?.id || Math.random()} className="flex justify-between items-center p-3 bg-white rounded-lg border border-gray-100">
-                        <span className="font-bold text-gray-700 text-sm">{s?.name || '이름없음'}</span>
-                        {log ? (
-                          <span className="text-xs font-bold bg-blue-100 text-blue-700 px-2 py-1 rounded-md">{log.score}/5점</span>
-                        ) : (
-                          <span className="text-xs font-bold bg-gray-200 text-gray-500 px-2 py-1 rounded-md">미완료</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+        {activeTab === 'wall' && <WallView key={wallFocus || 'wall'} role="teacher" userId="teacher" callAPI={callAPI} th={th} focusWid={wallFocus} alertMsg={alertMsg} />}
 
-              <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-lg font-bold text-gray-800">📖 오늘의 독해</h3>
-                  <button disabled={readingRegenLoading} onClick={handleRegenerateReading} className={`text-xs font-bold px-3 py-2 rounded-lg text-white ${readingRegenLoading ? 'bg-gray-400' : 'bg-purple-500 hover:bg-purple-600'}`}>
-                    {readingRegenLoading ? '생성 중...' : '🔄 새로 생성'}
-                  </button>
-                </div>
-                <div className="flex items-center gap-3 mb-4 p-4 bg-white rounded-xl border border-gray-100">
-                  <span className="text-2xl font-black text-blue-600">{readingLogs.length}</span>
-                  <span className="text-gray-400 font-bold">/ {students.length}명 완료</span>
-                  {readingLogs.length > 0 && (
-                    <span className="ml-auto text-sm font-bold text-gray-500">
-                      평균 {(readingLogs.reduce((sum, l) => sum + Number(l.score || 0), 0) / readingLogs.length).toFixed(1)}/3점
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
-                  {students.map(s => {
-                    const log = readingLogs.find(l => String(l.userId) === String(s?.id));
-                    return (
-                      <div key={s?.id || Math.random()} className="flex justify-between items-center p-3 bg-white rounded-lg border border-gray-100">
-                        <span className="font-bold text-gray-700 text-sm">{s?.name || '이름없음'}</span>
-                        {log ? (
-                          <span className="text-xs font-bold bg-blue-100 text-blue-700 px-2 py-1 rounded-md">{log.score}/3점</span>
-                        ) : (
-                          <span className="text-xs font-bold bg-gray-200 text-gray-500 px-2 py-1 rounded-md">미완료</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-        
         {activeTab === 'settings' && (
           <div>
+            <h3 className="text-xl font-bold mb-4">🎒 학년 설정</h3>
+            <GradeSetting callAPI={callAPI} alertMsg={alertMsg} />
+
             <h3 className="text-xl font-bold mb-4">📚 학년도 관리</h3>
             <YearManager viewYear={viewYear} onChangeYear={onChangeYear} alertMsg={alertMsg} />
 

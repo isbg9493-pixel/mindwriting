@@ -1,6 +1,6 @@
 # 마음 쑥쑥 글쓰기 — 프로젝트 규칙집
 
-5학년 학급용 감정 기록·글쓰기·어휘·독해 앱. 학생은 아이패드, 선생님은 노트북.
+초등 학급용 감정 기록·글쓰기·어휘·독해 앱 (학년은 학년도마다 설정, 2026은 5학년). 학생은 아이패드, 선생님은 노트북.
 원본: GAS + 시트 + 브라우저 Babel React (2026-11) → 2026-12 Firebase + 빌드형 React로 이식.
 **학년도별로 데이터가 쌓인다** (2026학년도, 2027학년도 …).
 
@@ -45,11 +45,16 @@ shared/surveyTemplate            {title, intro, self[]}  설문 문항 고치기
 years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
-years/{y}/daily/{date}/{vocab|reading}                 학생용 (정답 없음)
+years/{y}/daily/{date}/lv/{lo|mid|hi}/{vocab|reading}  🆕 수준별 학생용 (정답 없음). 예전 자료는 daily/{date}/{kind}
+years/{y}/config                {grade(1~6, 기본 5), wallOff, commentsOff}   학년·담벼락 설정 (학생 읽기)
+years/{y}/levels/{sid}           {auto, manual, pct, n, at}   수준 lo/mid/hi — 학생은 자기 것만 읽기, 화면엔 절대 안 보임
+years/{y}/wall/{wid}             {sid, name, type, date, final, topic, at}   공개한 글 복사본 (규칙이 원본 final·type·이름과 같은지 확인)
+years/{y}/wallComments/{wid}/{cid} {sid('teacher'=선생님), name, text(≤300), at}  학생은 쓰기·자기 것 지우기만, 수정 불가
+years/{y}/wallSeen/{sid|teacher}  마지막으로 담벼락 본 때 (새 댓글 알림)
 years/{y}/quiz/{sid}/{date}/{kind}                      채점 결과 (GAS만 씀)
-years/{y}/quizSummary/{date}/{kind}/{sid} = 점수        교사 현황판용
+years/{y}/quizSummary/{date}/{kind}/{sid} = {score,total,lv}  교사 현황판용 (예전 것은 점수 숫자)
 private/users/{y}/{sid}          {id, pw(SHA-256), salt, name, mustChangePassword}
-private/daily/{y}/{date}/{kind}  정답 포함 원본
+private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/daily/{y}/{date}/{kind})
 ```
 - `sid` = 로그인 아이디를 Firebase 키로 바꾼 것 (`fbKey`: `. # $ [ ] / %` → `%XX`). api.js와 Code.gs의 함수가 **같아야 한다**.
 - 입장권(커스텀 토큰) uid: 학생 `s_{y}_{sid}`, 선생님 `teacher`. 토큰 claims: `{role, y, sid}` → 보안 규칙이 이걸로 판단.
@@ -80,6 +85,19 @@ private/daily/{y}/{date}/{kind}  정답 포함 원본
 - 제출하면 고칠 수 없음. 쓰는 중엔 기기에 자동 저장(`ms_survey_…`).
 - 선생님: 월별 열기·마감, 반 전체 요약, 학생별 달마다 비교(받은 지목 수·자기평가 변화·친구들이 쓴 글), 응답 원문, 문항 고치기, 달 단위 지우기.
 - **개인정보**: 응답은 Gemini 등 외부로 절대 보내지 않는다. 친구 지목은 확인 안 된 의견이라는 안내를 화면에 유지. 학생 이름은 선생님 설정 → 학생 계정 관리 → 이름 수정 (students·roster 동시 수정).
+
+## 4-5. 담벼락 (`views/wall.jsx`)
+- **기본 비공개**(선생님과 나만). 제출할 때 "🌏 담벼락에 공개하기" 체크, 또는 내 글 보기에서 켜고 끔. 같은 학년도 학생끼리만 봄.
+- 비공개로 돌려도 댓글은 남음(다시 공개하면 보임). 학생은 남의 댓글을 못 지움(학교폭력 증거 보존) → 선생님이 지움.
+- 선생님: 담벼락 탭에서 모든 글·댓글, 글 내리기, 담벼락 닫기(wallOff)·학생 댓글 막기(commentsOff), 선생님 댓글.
+- 알림: 내 공개 글에 친구 댓글 → 학생 알림(🧱), 학생 댓글 → 선생님 알림. 이름 고치면 담벼락 이름도 같이 바뀜.
+
+## 4-6. 학년·수준·문해력 (`lib/level.js` ↔ GAS `computeLevel_`, `views/studyAdmin.jsx`)
+- 학년(config/grade)이 어휘·독해·AI 피드백·주제 만들기 프롬프트에 들어간다.
+- 수준 3단계(상 hi·중 mid·하 lo). 채점할 때마다 최근 10번 정답률로 자동(85%↑ 상, 55%↓ 하, 4번 미만 중, 경계 완충 78/62%). 선생님이 고정 가능. **학생 화면에 수준 표시 금지.**
+- 오늘 자료는 수준별 1벌씩, **학생이 열 때 그 수준만** 만든다(최대 3벌, 토큰 절약). 채점은 학생이 받은 수준(lv)으로.
+- 독해: 최소 3문단(`paragraphs[]`, 화면에 "n문단" 표시), 5문항 = 사실 확인·중심 생각·낱말 뜻·추론·구조·평가 (`skill`). 선생님 화면에 학생별·반 전체 영역 정답률.
+- `computeLevel`(JS)과 `computeLevel_`(GAS)은 **같은 규칙**이어야 한다.
 
 ## 5. 학년도 규칙
 - 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.

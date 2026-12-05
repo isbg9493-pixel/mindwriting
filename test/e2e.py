@@ -15,12 +15,14 @@ TODAY = time.strftime('%Y-%m-%d')
 
 TREE = {
   'meta': {'currentYear': '2026', 'years': {'2026': {'label': '2026학년도'}}},
-  'private': {'users': {'2026': {'s01': {'id': 's01', 'pw': 'abcd', 'name': '김하늘', 'mustChangePassword': False}}}},
+  'private': {'users': {'2026': {'s01': {'id': 's01', 'pw': 'abcd', 'name': '김하늘', 'mustChangePassword': False}, 's02': {'id': 's02', 'pw': 'efgh', 'name': '박솔', 'mustChangePassword': False}}}},
   'years': {'2026': {'students': {'s01': {'name': '김하늘', 'loginId': 's01'}, 's02': {'name': '박솔', 'loginId': 's02'}, 's03': {'name': '최별', 'loginId': 's03'}},
                      'settings': {'topic': '겨울 방학에 하고 싶은 일', 'tips': '세 가지만 골라봐'},
                      'writings': {'s01': {'old1': {'date': '2026-11-20', 'type': 'diary', 'final': '예전 글', 'originalDraft': '예전 초안'}}},
                      'moods': {'2026-11-28': {'s01': {'category': 'blue', 'emotion': '속상함', 'intensity': 3, 'reason': '받아쓰기를 못 봐서', 'comment': '다음엔 잘할 거야', 'commentSeen': False, 'commentAt': '2026-11-28T09:00:00Z'}}},
-                     'moodIdx': {'s01': {'2026-11-28': True}}}},
+                     'moodIdx': {'s01': {'2026-11-28': True}},
+                     'levels': {'s01': {'manual': 'hi'}},
+                     'quiz': {'s02': {TODAY: {'vocab': {'completed': True, 'score': 2, 'total': 5, 'results': []}, 'reading': {'completed': True, 'score': 1, 'total': 5, 'results': [{'skill': '추론', 'isCorrect': False}, {'skill': '사실 확인', 'isCorrect': True}]}}}}}},
   'shared': {'topicBank': {'t1': {'topic': '내가 좋아하는 계절', 'tips': ''}}}
 }
 def parts(p): return [x for x in p.split('/') if x]
@@ -62,27 +64,36 @@ def gas(body):
         setp(f'private/users/{y}/{p["id"]}', {'pw': p['pw'], 'name': p['name']})
         setp(f'years/{y}/students/{p["id"]}', {'name': p['name']})
         return {'token': tok({'uid': f's_{y}_{p["id"]}', 'role': 'student', 'y': y, 'sid': p['id']}), 'user': {'id': p['id'], 'role': 'student', 'name': p['name']}}
-    if a == 'ensureDaily':
-        yy = who.get('y') or p['year']
+    if a in ('ensureDaily', 'getDailyFull'):
+        yy = who.get('y') or p['year']; lv = p.get('lv') or 'mid'
         if p['kind'] == 'vocab':
             full = {'words': [{'word': f'낱말{i}', 'meaning': f'뜻{i}', 'example': f'예문{i}', 'quiz': {'question': f'문제{i}', 'options': ['가', '나', '다', '라', '마'], 'answerIndex': 1}} for i in range(5)]}
             pub = {'words': [{**w, 'quiz': {'question': w['quiz']['question'], 'options': w['quiz']['options']}} for w in full['words']]}
         else:
-            full = {'title': '지문 제목', 'passage': '옛날 옛적에...', 'questions': [{'question': f'질문{i}', 'options': ['1', '2', '3', '4', '5'], 'answerIndex': 0, 'explanation': '해설'} for i in range(3)]}
-            pub = {'title': full['title'], 'passage': full['passage'], 'questions': [{'question': q['question'], 'options': q['options']} for q in full['questions']]}
-        setp(f'private/daily/{yy}/{p["date"]}/{p["kind"]}', full); setp(f'years/{yy}/daily/{p["date"]}/{p["kind"]}', pub)
-        return pub
+            paras = [f'{lv} 첫째 문단입니다.', '둘째 문단입니다.', '셋째 문단입니다.']
+            skills = ['사실 확인', '중심 생각', '낱말 뜻', '추론', '구조·평가']
+            full = {'title': '지문 제목', 'paragraphs': paras, 'passage': '\n\n'.join(paras), 'questions': [{'skill': skills[i], 'question': f'질문{i}', 'options': ['1', '2', '3', '4', '5'], 'answerIndex': 0, 'explanation': '해설'} for i in range(5)]}
+            pub = {'title': full['title'], 'paragraphs': paras, 'passage': full['passage'], 'questions': [{'question': q['question'], 'options': q['options'], 'skill': q['skill']} for q in full['questions']]}
+        if not getp(f'private/daily/{yy}/{p["date"]}/lv/{lv}/{p["kind"]}'):
+            setp(f'private/daily/{yy}/{p["date"]}/lv/{lv}/{p["kind"]}', {**full, 'level': lv, 'grade': 5}); setp(f'years/{yy}/daily/{p["date"]}/lv/{lv}/{p["kind"]}', pub)
+        if a == 'getDailyFull': return getp(f'private/daily/{yy}/{p["date"]}/lv/{lv}/{p["kind"]}')
+        return {**pub, 'lv': lv}
+    if a == 'regenerateDaily':
+        for l in ['lo', 'mid', 'hi']:
+            setp(f'private/daily/{p["year"]}/{p["date"]}/lv/{l}/{p["kind"]}', None); setp(f'years/{p["year"]}/daily/{p["date"]}/lv/{l}/{p["kind"]}', None)
+        return {'cleared': True}
     if a == 'submitQuiz':
-        full = getp(f'private/daily/{who["y"]}/{p["date"]}/{p["kind"]}')
+        lv = p.get('lv') or 'mid'
+        full = getp(f'private/daily/{who["y"]}/{p["date"]}/lv/{lv}/{p["kind"]}')
         items = full['words'] if p['kind'] == 'vocab' else full['questions']
-        res = [{'question': (it['quiz']['question'] if p['kind'] == 'vocab' else it['question']), 'word': it.get('word'), 'meaning': it.get('meaning'), 'example': it.get('example'), 'explanation': it.get('explanation'),
+        res = [{'question': (it['quiz']['question'] if p['kind'] == 'vocab' else it['question']), 'word': it.get('word'), 'meaning': it.get('meaning'), 'example': it.get('example'), 'explanation': it.get('explanation'), 'skill': it.get('skill', ''),
                 'options': (it['quiz']['options'] if p['kind'] == 'vocab' else it['options']), 'answerIndex': (it['quiz']['answerIndex'] if p['kind'] == 'vocab' else it['answerIndex']),
                 'studentAnswer': p['answers'][i]} for i, it in enumerate(items)]
         for r in res: r['isCorrect'] = r['studentAnswer'] == r['answerIndex']
-        out = {'completed': True, 'score': sum(r['isCorrect'] for r in res), 'total': len(res), 'results': res}
-        if p['kind'] == 'reading': out.update(title=full['title'], passage=full['passage'])
+        out = {'completed': True, 'score': sum(r['isCorrect'] for r in res), 'total': len(res), 'results': res, 'lv': lv}
+        if p['kind'] == 'reading': out.update(title=full['title'], passage=full['passage'], paragraphs=full['paragraphs'])
         setp(f'years/{who["y"]}/quiz/{who["sid"]}/{p["date"]}/{p["kind"]}', out)
-        setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', out['score'])
+        setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', {'score': out['score'], 'total': out['total'], 'lv': lv})
         return out
     if a == 'generateTopic':
         n = len((TREE.get('shared') or {}).get('topicArchive') or {}) + 1
@@ -134,9 +145,16 @@ async def main():
         await st.get_by_text('5 / 5').wait_for()
         await st.get_by_text('다음: 오늘의 독해 하러 가기').click()
         await st.get_by_text('지문 제목').first.wait_for()
-        for i in range(3): await st.locator('.space-y-6 > div.p-6').nth(i).get_by_role('button').nth(0).click()
+        await st.get_by_text('hi 첫째 문단입니다.').wait_for()      # 선생님이 '상' 고정 → 상 지문
+        await st.get_by_text('3문단').first.wait_for()
+        assert await st.get_by_text('상', exact=True).count() == 0, '학생 화면에 수준이 보이면 안 됨'
+        for i in range(5): await st.locator('.space-y-6 > div.p-6').nth(i).get_by_role('button').nth(0).click()
         await st.get_by_text('✅ 채점하기').click()
-        await st.get_by_text('3 / 3').wait_for()
+        await st.get_by_text('5 / 5').wait_for()
+        assert TREE['years']['2026']['quizSummary'][TODAY]['reading']['s01']['lv'] == 'hi'
+        assert TREE['private']['daily']['2026'][TODAY]['lv']['hi']['vocab'], '어휘도 상 수준'
+        assert 'mid' not in TREE['private']['daily']['2026'][TODAY]['lv'], '안 쓰는 수준은 안 만듦'
+        await st.screenshot(path=f'{SHOTS}/s-reading.png', full_page=True)
         await st.get_by_text('학습 마치고 메뉴로 가기').click()
         await st.get_by_text('어떤 글을 써볼까?').wait_for()
         await st.screenshot(path=f'{SHOTS}/s-menu.png')
@@ -145,9 +163,11 @@ async def main():
         await st.get_by_text('✨ AI 피드백 받기').click()
         await st.get_by_text('솔직해서 좋아').wait_for()
         await st.locator('textarea').fill('방학에는 친구들과 눈썰매도 타고 책도 열 권 읽고 싶다.')
+        await st.get_by_text('🌏 담벼락에 공개하기').check()
         await st.get_by_text('✅ 최종 제출하기').click()
-        await st.get_by_text('멋진 글을 제출했어!').wait_for()
+        await st.get_by_text('담벼락에도 올렸어').wait_for()
         w = TREE['years']['2026']['writings']['s01']; assert len(w) == 2, w
+        wall = TREE['years']['2026']['wall']; assert len(wall) == 1 and list(wall.values())[0]['name'] == '김하늘', wall
         assert TREE['years']['2026']['writeIdx']['s01'][TODAY]['geulttong']
         print('학생 흐름 OK')
 
@@ -243,6 +263,77 @@ async def main():
         await st.keyboard.press('Escape'); await st.mouse.click(5, 300)
         print('알림 내역 OK')
 
+        # 🆕 담벼락: 박솔이 김하늘 공개 글에 댓글 → 김하늘 알림 → 그 글로
+        s2 = await page_for(br, 'student-s02', True)
+        await s2.goto(URL)
+        await s2.get_by_placeholder('아이디를 입력해줘').fill('s02')
+        await s2.get_by_placeholder('비밀번호').fill('efgh')
+        TREE['years']['2026']['moods'][TODAY]['s02'] = {'category': 'calm', 'emotion': '편안함', 'intensity': 2, 'reason': '그냥'}
+        await s2.get_by_role('button', name='로그인하기').click()
+        await s2.get_by_text('우리 반 담벼락').wait_for()
+        await s2.get_by_text('우리 반 담벼락').click()
+        await s2.get_by_text('김하늘').first.wait_for()
+        await s2.get_by_text('눈썰매도 타고').click()
+        await s2.get_by_role('button', name='가장 좋았던 부분은…').click()
+        await s2.get_by_placeholder('따뜻하고 구체적인 댓글을 남겨 줘').type('눈썰매 부분이 신나 보여!')
+        await s2.get_by_role('button', name='등록').click()
+        await s2.get_by_text('가장 좋았던 부분은 눈썰매 부분이 신나 보여!').wait_for()
+        wc = TREE['years']['2026']['wallComments']; c = list(list(wc.values())[0].values())[0]
+        assert c['sid'] == 's02' and c['name'] == '박솔', c
+        await s2.screenshot(path=f'{SHOTS}/s-wall.png', full_page=True)
+        await st.reload(); await st.get_by_text('어떤 글을 써볼까?').wait_for()
+        await st.get_by_text('새 댓글').first.wait_for()
+        await st.get_by_role('button', name='알림').click()
+        await st.get_by_text('담벼락 댓글 · 박솔').click()
+        await st.get_by_text('🧱 우리 반 담벼락').wait_for()
+        await st.get_by_text('눈썰매 부분이 신나 보여!').wait_for()
+        # 내 글 보기에서 비공개로 돌리기
+        await st.get_by_text('← 메뉴로 돌아가기').click()
+        await st.get_by_text('✅ 제출 완료! 눌러서 다시 보기').first.click()
+        await st.get_by_text('🌏 담벼락에 공개 중').wait_for()
+        await st.get_by_role('button', name='비공개로 돌리기').click()
+        await st.get_by_text('🔒 비공개 (선생님과 나만 볼 수 있어)').wait_for()
+        assert not TREE['years']['2026'].get('wall'), '비공개로 돌리면 담벼락에서 빠짐'
+        await st.get_by_role('button', name='🌏 담벼락에 공개하기').click()
+        await st.get_by_text('🌏 담벼락에 공개 중').wait_for()
+        await st.get_by_text('눈썰매 부분이 신나 보여!').wait_for()   # 다시 공개하면 댓글도 다시 보임
+        await st.get_by_text('← 뒤로 가기').click()
+        print('담벼락 OK')
+
+        # 🆕 선생님: 담벼락 관리 · 수준 · 학년
+        await te.reload(); await te.get_by_text('👩‍🏫 선생님 대시보드').wait_for()
+        await te.get_by_role('button', name='담벼락', exact=True).click()
+        await te.get_by_text('눈썰매도 타고').first.click()
+        await te.get_by_text('눈썰매 부분이 신나 보여!').wait_for()
+        await te.get_by_placeholder('선생님 댓글').fill('구체적인 칭찬 좋아요!')
+        await te.get_by_role('button', name='등록').click()
+        await te.get_by_text('구체적인 칭찬 좋아요!').wait_for()
+        await te.get_by_role('button', name='💬 학생 댓글 열림 (눌러서 막기)').click()
+        await te.wait_for_timeout(300)
+        assert TREE['years']['2026']['config']['commentsOff'] is True
+        await te.get_by_role('button', name='🔇 학생 댓글 막힘 (눌러서 열기)').click()
+        await te.screenshot(path=f'{SHOTS}/t-wall.png', full_page=True)
+        await te.get_by_role('button', name='어휘·독해·수준').click()
+        await te.get_by_text('📊 학생별 수준 · 문해력').wait_for()
+        await te.locator('tr', has_text='박솔').locator('select').select_option('lo')
+        await te.wait_for_timeout(300)
+        assert TREE['years']['2026']['levels']['s02']['manual'] == 'lo'
+        await te.locator('tr', has_text='박솔').locator('select').select_option('')
+        await te.wait_for_timeout(300)
+        assert 'manual' not in TREE['years']['2026']['levels']['s02']
+        await te.get_by_role('button', name='⟳ 자동 수준 다시 계산').click()
+        await te.wait_for_timeout(400)
+        print('levels', TREE['years']['2026']['levels'])
+        await te.get_by_role('button', name='하 아직').nth(1).click()
+        await te.get_by_text('lo 첫째 문단입니다.').wait_for()
+        await te.screenshot(path=f'{SHOTS}/t-study.png', full_page=True)
+        await te.get_by_role('button', name='선생님 설정').click()
+        await te.get_by_text('이 학년도 학생들은').wait_for()
+        await te.locator('select', has=te.locator('option', has_text='1학년')).select_option('6')
+        await te.wait_for_timeout(300)
+        assert TREE['years']['2026']['config']['grade'] == 6
+        print('선생님 담벼락·수준·학년 OK')
+
         # 🆕 글똥누기 주제 만들기 → 보관함 → 오늘의 주제
         await te.get_by_role('button', name='선생님 설정').click()
         await te.get_by_placeholder('반영할 낱말 (선택) 예: 크리스마스, 눈').fill('눈')
@@ -315,6 +406,7 @@ async def main():
         await te.get_by_role('button', name='이름 수정').nth(1).click()
         await te.wait_for_timeout(500)
         assert TREE['years']['2026']['roster']['s02']['name'] == '박솔이' and TREE['years']['2026']['students']['s02']['name'] == '박솔이'
+        assert any(c['name'] == '박솔이' for cs in TREE['years']['2026']['wallComments'].values() for c in cs.values()), '담벼락 댓글 이름도 바뀜'
         print('학급살이 설문 OK')
 
         # 학년도: 2027 만들기 → 학생 로그인 학년도로 지정 → 새 학생 가입 → 학년도 분리 확인
