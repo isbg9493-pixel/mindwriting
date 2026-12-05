@@ -7,7 +7,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { WRITING_TYPES } from '../lib/constants.js';
 import { SCAFFOLDS } from '../lib/scaffold.js';
 import { splitSentences, splitParagraphs } from '../lib/sentence.js';
-import { ModelPeek, ParagraphEditor, SentenceHints, SentenceTip } from '../components/writingKit.jsx';
+import { ModelPeek, ParagraphEditor, SentenceHints, SentenceTip, GeulttongHelp } from '../components/writingKit.jsx';
 
 const STEPS = [['plan', '1단계: 생각 꺼내기', 'bg-yellow-100 text-yellow-800'], ['compose', '2단계: 문단 쓰기', 'bg-blue-100 text-blue-800'],
   ['polish', '3단계: 스스로 점검', 'bg-teal-100 text-teal-800'], ['draft', '4단계: 한 편으로 다듬기', 'bg-purple-100 text-purple-800'],
@@ -106,6 +106,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
               <p className="text-xs text-yellow-800 font-bold mb-1">오늘의 주제</p>
               <p className="text-lg font-bold text-gray-900 mb-2 whitespace-pre-wrap">"{teacherSettings.topic}"</p>
               <p className="text-sm text-gray-700 whitespace-pre-wrap">💡 {teacherSettings.tips}</p>
+              <GeulttongHelp settings={teacherSettings} onStart={(x) => setCurrentText((t) => (t.trim() ? t : x + ' '))} />
             </div>
           )}
         </div>

@@ -3,6 +3,8 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { DateSelector } from '../components/common.jsx';
 import { loadMeta, saveMeta } from '../lib/api.js';
+import { focusEl } from '../lib/focus.js';
+import { TopicMaker } from './topicMaker.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
 function YearManager({ viewYear, onChangeYear, alertMsg }) {
@@ -219,6 +221,25 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
   const notifiedRepliesRef = useRef(false);
 
+  /* 🆕 알림·토스트를 누르면 그 글/감정 카드로 바로 이동해서 반짝 */
+  const goWriting = (w) => {
+    setRangeMode(true);
+    setRangeStart(w.date && w.date < addDays(today, -30) ? w.date : addDays(today, -30));
+    setRangeEnd(today);
+    setTypeFilter(null);
+    setWritingFilter('all');
+    setActiveTab('writings');
+    setSelectedStudentId(w.userId);
+    focusEl('w-' + w.id);
+  };
+  const goMood = (l) => {
+    setActiveTab('moods');
+    setMoodViewMode('daily');
+    setMoodFilter('all');
+    setSelectedDate(l.date);
+    focusEl('m-' + l.userId);
+  };
+
   useEffect(() => {
     callAPI('getTeacherData', { date: selectedDate }).then(res => {
       if (res) {
@@ -240,23 +261,12 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
               const name = studentsMap[String(w.userId)] || '학생';
               const typeName = WRITING_TYPES[w.type]?.title || '글';
               msg = `💬 ${name} 학생이 [${typeName}] 댓글에 답글을 남겼어요!`;
-              clickHandler = () => {
-                setRangeMode(true);
-                setRangeStart(addDays(today, -30));
-                setRangeEnd(today);
-                setTypeFilter(null);
-                setActiveTab('writings');
-                setSelectedStudentId(w.userId);
-              };
+              clickHandler = () => goWriting(w);
             } else if (totalCount === 1 && moodReplies.length === 1) {
               const l = moodReplies[0];
               const name = studentsMap[String(l.userId)] || '학생';
               msg = `💬 ${name} 학생이 감정 댓글에 답글을 남겼어요! (${l.date})`;
-              clickHandler = () => {
-                setActiveTab('moods');
-                setMoodViewMode('daily');
-                setSelectedDate(l.date);
-              };
+              clickHandler = () => goMood(l);
             } else {
               const parts = [];
               if (moodReplies.length > 0) parts.push(`감정 답글 ${moodReplies.length}건`);
@@ -264,21 +274,10 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
               msg = `💬 학생들이 남긴 ${parts.join(', ')}이 있어요!`;
               if (writingReplies.length > 0) {
                 const w = writingReplies[0];
-                clickHandler = () => {
-                  setRangeMode(true);
-                  setRangeStart(addDays(today, -30));
-                  setRangeEnd(today);
-                  setTypeFilter(null);
-                  setActiveTab('writings');
-                  setSelectedStudentId(w.userId);
-                };
+                clickHandler = () => goWriting(w);
               } else {
                 const l = moodReplies[0];
-                clickHandler = () => {
-                  setActiveTab('moods');
-                  setMoodViewMode('daily');
-                  setSelectedDate(l.date);
-                };
+                clickHandler = () => goMood(l);
               }
             }
 
@@ -311,7 +310,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         at: formatDateTime(l.replyAt) || l.date,
         seen: l.replySeen,
         sortKey: l.replyAt || l.date,
-        onClick: () => { setActiveTab('moods'); setMoodViewMode('daily'); setSelectedDate(l.date); }
+        onClick: () => goMood(l)
       });
     });
     (data.writings || []).filter(w => w.studentReply && w.studentReply.trim()).forEach(w => {
@@ -322,18 +321,11 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         at: formatDateTime(w.replyAt) || w.date,
         seen: w.replySeen,
         sortKey: w.replyAt || w.date,
-        onClick: () => {
-          setRangeMode(true);
-          setRangeStart(addDays(today, -30));
-          setRangeEnd(today);
-          setTypeFilter(null);
-          setActiveTab('writings');
-          setSelectedStudentId(w.userId);
-        }
+        onClick: () => goWriting(w)
       });
     });
     items.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
-    onNotifications(items.filter(i => !i.seen).slice(0, 30));
+    onNotifications(items.slice(0, 60));
   }, [data]);
 
   useEffect(() => {
@@ -637,7 +629,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                               {catStudents.map(s => {
                                 const log = moodLogsToday.find(l => String(l?.userId) === String(s?.id));
                                 return (
-                                  <div key={s?.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                                  <div key={s?.id} id={'m-' + s?.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 transition-shadow">
                                     <p className="font-bold text-gray-800 mb-1 flex items-center gap-2">
                                       <span className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-sm">{s?.name ? s.name[0] : '익'}</span>
                                       {s?.name || '이름없음'}
@@ -891,7 +883,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                             const typeInfo = WRITING_TYPES[w?.type] || { icon: '📝', title: '기본 글쓰기' };
                             const hasComment = w?.teacherComment && w.teacherComment.trim().length > 0;
                             return (
-                              <div key={w?.id || idx} className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm flex flex-col gap-5 hover:shadow-md transition-shadow">
+                              <div key={w?.id || idx} id={'w-' + w?.id} className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm flex flex-col gap-5 hover:shadow-md transition-shadow">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className={`text-sm font-bold text-white px-4 py-2 rounded-full ${th.primary} shadow-sm`}>{typeInfo.icon} {typeInfo.title}</span>
                                   {rangeMode && <span className="text-xs font-bold bg-gray-100 text-gray-500 px-3 py-1 rounded-full">{w?.date}</span>}
@@ -1040,6 +1032,9 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
           <div>
             <h3 className="text-xl font-bold mb-4">📚 학년도 관리</h3>
             <YearManager viewYear={viewYear} onChangeYear={onChangeYear} alertMsg={alertMsg} />
+
+            <h3 className="text-xl font-bold mb-4">🎲 글똥누기 주제 만들기 (AI)</h3>
+            <TopicMaker callAPI={callAPI} alertMsg={alertMsg} setTeacherSettings={setTeacherSettings} />
 
             <h3 className="text-xl font-bold mb-4">💡 글똥누기 주제 설정</h3>
             <div className="p-6 rounded-2xl bg-yellow-50 border border-yellow-200 mb-8">

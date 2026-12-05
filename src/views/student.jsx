@@ -3,7 +3,9 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { MoodReplyBox } from './mood.jsx';
 
-function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications }) {
+function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail }) {
+  const [pastMoodComments, setPastMoodComments] = useState([]);
+  useEffect(() => { callAPI('getMyMoodComments', { userId }).then(res => { if (res) setPastMoodComments(res.filter(m => m.date !== today)); }); }, []);
   const [myWritings, setMyWritings] = useState([]);
   const totalTypesCount = Object.keys(WRITING_TYPES).length;
   const [vocabDone, setVocabDone] = useState(false);
@@ -70,9 +72,21 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
         at: formatDateTime(moodCommentAt) || today,
         seen: moodCommentSeen,
         sortKey: moodCommentAt || today,
-        onClick: null
+        onClick: () => onOpenMoodComment && onOpenMoodComment()
       });
     }
+    /* 🆕 지난 감정 댓글도 알림 내역에 남긴다 (지워야 사라짐) */
+    pastMoodComments.forEach(m => {
+      items.push({
+        key: 'mood-' + m.date,
+        label: '💌 ' + m.date.slice(5).replace('-', '/') + ' 감정 댓글',
+        preview: m.comment,
+        at: formatDateTime(m.commentAt) || m.date,
+        seen: m.commentSeen,
+        sortKey: m.commentAt || m.date,
+        onClick: () => onOpenMoodDetail && onOpenMoodDetail(m.date)
+      });
+    });
     myWritings.filter(w => w.teacherComment && w.teacherComment.trim()).forEach(w => {
       items.push({
         key: 'writing-' + w.id,
@@ -85,8 +99,8 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
       });
     });
     items.sort((a, b) => (b.sortKey || '').localeCompare(a.sortKey || ''));
-    onNotifications(items.filter(i => !i.seen).slice(0, 30));
-  }, [myWritings, moodComment, moodCommentSeen, moodStudentReply]);
+    onNotifications(items.slice(0, 60));
+  }, [myWritings, moodComment, moodCommentSeen, moodStudentReply, pastMoodComments]);
 
   const todayMap = useMemo(() => {
     const map = {};
@@ -100,7 +114,7 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
   return (
     <div className="mt-4 animate-fade-in">
       {moodComment && moodComment.trim().length > 0 && (
-        <div className="p-6 rounded-3xl shadow-md mb-6 bg-indigo-50 border-2 border-indigo-200 animate-fade-in-up">
+        <div id="mood-comment-card" className="p-6 rounded-3xl shadow-md mb-6 bg-indigo-50 border-2 border-indigo-200 animate-fade-in-up transition-shadow">
           <p className="text-sm font-bold text-indigo-500 mb-1">💌 선생님이 네 마음에 댓글을 남겼어!</p>
           <p className="text-lg font-bold text-indigo-900 whitespace-pre-wrap">{moodComment}</p>
           <MoodReplyBox

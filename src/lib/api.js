@@ -28,6 +28,8 @@ export function fbKey(id) {
   return String(id).replace(/[.#$\[\]\/%]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
 const nowIso = () => new Date().toISOString();
+/** 알림 키 → Firebase 키 (점 등 못 쓰는 글자 치환) */
+export const notiKey = (k) => String(k).replace(/[.#$\[\]\/]/g, '_');
 const toList = (obj) => (obj ? Object.keys(obj).map((k) => obj[k]) : []);
 
 /* ───────── GAS 호출 ───────── */
@@ -85,6 +87,7 @@ const A = {
     const path = P('moods/' + p.date + '/' + p.userId);
     if (await fbGet(path + '/category')) return p;
     await fbUpdate(path, { category: p.category || '', emotion: p.emotion || '', intensity: Number(p.intensity) || 0, reason: p.reason || '', at: nowIso() });
+    await fbSet(P('moodIdx/' + p.userId + '/' + p.date), true).catch(() => {});
     return p;
   },
   async saveMoodComment({ userId, date, comment }) {
@@ -97,6 +100,16 @@ const A = {
     if (!c || !String(c).trim()) throw new Error('선생님 댓글이 있어야 답글을 남길 수 있어요.');
     await fbUpdate(path, { studentReply: reply || '', replySeen: false, replyAt: nowIso() });
     return { success: true, reply: reply || '' };
+  },
+  /* 🆕 내 감정 기록 중 선생님 댓글이 달린 것 (알림 내역용). moodIdx = 내가 감정을 남긴 날짜 목록 */
+  async getMyMoodComments({ userId }) {
+    const dates = Object.keys((await fbGet(P('moodIdx/' + userId))) || {}).sort().reverse().slice(0, 120);
+    const moods = await Promise.all(dates.map((d) => fbGet(P('moods/' + d + '/' + userId)).then((m) => (m ? mapMood(d, userId, m) : null))));
+    return moods.filter((m) => m && m.comment && m.comment.trim());
+  },
+  async getMood({ userId, date }) {
+    const m = await fbGet(P('moods/' + date + '/' + userId));
+    return m ? mapMood(date, userId, m) : null;
   },
   async markMoodCommentSeen({ userId, date }) { await fbUpdate(P('moods/' + date + '/' + userId), { commentSeen: true }); return { success: true }; },
   async markMoodReplySeen({ userId, date }) { await fbUpdate(P('moods/' + date + '/' + userId), { replySeen: true }); return { success: true }; },
@@ -169,13 +182,63 @@ const A = {
     Object.keys(moods || {}).forEach((date) => Object.keys(moods[date] || {}).forEach((sid) => { if (moods[date][sid].category) moodLogs.push(mapMood(date, sid, moods[date][sid])); }));
     const list = [];
     Object.keys(writings || {}).forEach((sid) => Object.keys(writings[sid] || {}).forEach((id) => list.push(mapWriting(id, sid, writings[sid][id]))));
+    /* 감정 날짜 목록(moodIdx)이 없는 예전 기록을 한 번 채워 둔다 (학생 알림 내역에서 지난 감정 댓글을 찾을 수 있게) */
+    fbGet(P('moodIdx')).then((idx) => {
+      idx = idx || {}; const up = {};
+      moodLogs.forEach((m) => { if (!(idx[m.userId] && idx[m.userId][m.date])) up[m.userId + '/' + m.date] = true; });
+      if (Object.keys(up).length) return fbUpdate(P('moodIdx'), up);
+    }).catch(() => {});
     return { users, moodLogs, writings: list };
   },
   async getSettings() {
     const s = await fbGet(P('settings'));
-    return s && s.topic != null ? { topic: s.topic, tips: s.tips || '' } : { topic: '오늘 점심시간에 뭐했어?', tips: '솔직하게 적어봐!' };
+    if (!s || s.topic == null) return { topic: '오늘 점심시간에 뭐했어?', tips: '솔직하게 적어봐!' };
+    return { topic: s.topic, tips: s.tips || '', questions: toList(s.questions), starters: toList(s.starters), words: toList(s.words), archiveId: s.archiveId || '' };
   },
-  async updateSettings(p) { await fbSet(P('settings'), { topic: p.topic || '', tips: p.tips || '' }); return p; },
+  /** 손으로 고친 주제 저장. 주제 글자가 바뀌면 AI 비계(질문·시작 도움·낱말)는 내용이 안 맞으므로 지운다 */
+  async updateSettings(p) {
+    const prev = (await fbGet(P('settings'))) || {};
+    const same = prev.topic === p.topic;
+    const next = { topic: p.topic || '', tips: p.tips || '' };
+    if (same) ['questions', 'starters', 'words', 'archiveId'].forEach((k) => { if (prev[k] != null) next[k] = prev[k]; });
+    await fbSet(P('settings'), next);
+    return p;
+  },
+
+  /* 🆕 글똥누기 주제 만들기 (GAS가 주제 DB 시트 + Gemini로 만든다) → 만든 건 모두 보관함에 */
+  async generateTopic(p) {
+    const t = await gas('generateTopic', p, true);
+    const id = newKey('shared/topicArchive');
+    const item = Object.assign({}, t, { createdAt: nowIso(), useCount: 0 });
+    await fbSet('shared/topicArchive/' + id, item);
+    return Object.assign({ id }, item);
+  },
+  async getTopicArchive() {
+    const a = (await fbGet('shared/topicArchive')) || {};
+    return Object.keys(a).map((id) => Object.assign({ id }, a[id], { questions: toList(a[id].questions), starters: toList(a[id].starters), words: toList(a[id].words) }))
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  },
+  async useArchivedTopic({ id }) {
+    const t = await fbGet('shared/topicArchive/' + id);
+    if (!t) throw new Error('보관함에서 주제를 찾을 수 없어요.');
+    const settings = { topic: t.topic || '', tips: t.tips || '', questions: t.questions || [], starters: t.starters || [], words: t.words || [], archiveId: id };
+    await fbSet(P('settings'), settings);
+    await fbUpdate('shared/topicArchive/' + id, { useCount: (Number(t.useCount) || 0) + 1, lastUsed: nowIso() });
+    return Object.assign({}, settings, { questions: toList(settings.questions), starters: toList(settings.starters), words: toList(settings.words) });
+  },
+  async deleteArchivedTopic({ id }) { await fbRemove('shared/topicArchive/' + id); return { deleted: true, id }; },
+
+  /* 🆕 알림 지우기: 지운 알림만 안 보이게 (읽은 알림은 그대로 남음) */
+  async getHiddenNotis() {
+    const who = S.role === 'teacher' ? 'teacher' : S.sid;
+    return Object.keys((await fbGet(P('notiHidden/' + who))) || {});
+  },
+  async hideNotis({ keys }) {
+    const who = S.role === 'teacher' ? 'teacher' : S.sid, up = {};
+    (keys || []).forEach((k) => { up[notiKey(k)] = true; });
+    if (Object.keys(up).length) await fbUpdate(P('notiHidden/' + who), up);
+    return { success: true };
+  },
 
   /* 주제 뱅크 (모든 학년도가 같이 씀) */
   async getTopicBank() {

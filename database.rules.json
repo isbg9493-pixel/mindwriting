@@ -105,6 +105,24 @@
 
         "quiz": {
           "$sid": { ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid" }
+        },
+
+        "moodIdx": {
+          "$sid": {
+            ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+            "$date": {
+              ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+              ".validate": "newData.val() === true"
+            }
+          }
+        },
+
+        "notiHidden": {
+          "$sid": {
+            ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+            ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+            "$key": { ".validate": "newData.isBoolean()" }
+          }
         }
       }
     }

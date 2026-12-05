@@ -189,4 +189,45 @@ function MoodReplyBox({ userId, date, initialReply, callAPI, onSaved }) {
   );
 }
 
-export { MoodCheckIn, MoodReplyBox };
+/* 🆕 지난 감정 기록 + 선생님 댓글 보기 (알림에서 바로 오는 페이지) */
+function MoodDetailView({ userId, date, callAPI, th, onBack }) {
+  const [mood, setMood] = useState(undefined);
+  const markedRef = useRef(false);
+  useEffect(() => {
+    callAPI('getMood', { userId, date }).then((m) => {
+      setMood(m || null);
+      if (m && m.comment && !m.commentSeen && !markedRef.current) { markedRef.current = true; callAPI('markMoodCommentSeen', { userId, date }); }
+    });
+  }, [date]);
+  const cat = mood && MOOD_CATEGORIES[mood.category];
+  const cs = mood && CATEGORY_STYLES[mood.category];
+  return (
+    <div className="animate-fade-in-up max-w-2xl mx-auto">
+      <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 메뉴로 돌아가기</button>
+      {mood === undefined ? <p className="text-center text-gray-400 font-bold animate-pulse mt-10">불러오는 중...</p> : !mood ? (
+        <p className="text-center text-gray-400 font-bold mt-10">{date}의 감정 기록을 찾을 수 없어요.</p>
+      ) : (
+        <div className={`p-6 rounded-3xl shadow-xl bg-white border-t-8 ${cs ? cs.border : 'border-gray-200'}`}>
+          <p className="text-sm font-bold text-gray-400 mb-2">📅 {date}의 내 마음</p>
+          <div className="flex items-center gap-3 mb-3">
+            <span className="text-5xl">{cat ? cat.icon : '🙂'}</span>
+            <div>
+              <p className={`text-xl font-bold ${cs ? cs.text : ''}`}>{mood.emotion}</p>
+              <p className="text-xs font-bold text-gray-400">강도 {mood.intensity}/5</p>
+            </div>
+          </div>
+          <p className="text-gray-700 bg-gray-50 p-3 rounded-xl mb-4 whitespace-pre-wrap">"{mood.reason}"</p>
+          {mood.comment && (
+            <div id="mood-detail-comment" className="p-5 rounded-2xl bg-indigo-50 border-2 border-indigo-200">
+              <p className="text-sm font-bold text-indigo-500 mb-1">💌 선생님 댓글</p>
+              <p className="text-lg font-bold text-indigo-900 whitespace-pre-wrap">{mood.comment}</p>
+              <MoodReplyBox userId={userId} date={date} initialReply={mood.studentReply} callAPI={callAPI} onSaved={(reply) => setMood({ ...mood, studentReply: reply })} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export { MoodCheckIn, MoodReplyBox, MoodDetailView };

@@ -17,6 +17,7 @@
  *   TEACHER_PW / TEACHER_SALT  (기존 그대로 → 선생님 비밀번호 유지)
  *   SHEET_ID         (기존 그대로 → 이사할 때만 씀)
  *   APP_URL          GitHub Pages 주소 (예전 주소로 들어오면 여기로 보냄)
+ *   TOPIC_SHEET_ID   (선택) 글똥누기 주제 DB 시트 ID. 비우면 기본 주제 DB 시트를 씀
  */
 const PROPERTIES = PropertiesService.getScriptProperties();
 const prop_ = (k) => PROPERTIES.getProperty(k) || '';
@@ -135,6 +136,7 @@ function doPost(e) {
       case 'ensureDaily': result.data = ensureDaily_(w.role === 'teacher' ? String(p.year) : w.y, p.date, p.kind); break;
       case 'regenerateDaily': needTeacher_(w); result.data = regenerateDaily_(String(p.year), p.date, p.kind); break;
       case 'submitQuiz': result.data = submitQuiz_(w, p.kind, p.date, p.answers); break;
+      case 'generateTopic': needTeacher_(w); result.data = generateTopic_(p); break;
       default: throw new Error('알 수 없는 액션입니다.');
     }
   } catch (error) {
@@ -302,6 +304,71 @@ function generateFeedback(type, title, text) {
     '\n  {"strengths": "칭찬할 점 1~2문장", "weaknesses": "아쉬운 점 1~2문장", "questions": "생각을 확장시킬 수 있는 질문 1개", "guidelines": "어떻게 고치면 좋을지 방향 1~2문장 (완성 문장 제시 금지)", "sentenceTip": {"quote": "학생 글의 문장 그대로", "question": "그 문장을 다듬도록 돕는 질문"}}' +
     '\n  글 내용: ' + String(text || '').slice(0, 6000);
   return callGemini(prompt);
+}
+
+/* ═════════════════════ 🆕 글똥누기 주제 만들기 (주제 DB 시트 + Gemini) ═════════════════════ */
+const TOPIC_SHEET_DEFAULT = '1thgqW__G6CF38_8G2VWLYac347Gg8uczhCLh5WP4noM';
+
+/** 주제 DB 시트 읽기: 첫 번째 탭, 머리글 '일기 주제'(없으면 두 번째 열), '번호' 열. 10분 캐시 */
+function topicDb_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('TOPIC_DB');
+  if (hit) return JSON.parse(hit);
+  const ss = SpreadsheetApp.openById(prop_('TOPIC_SHEET_ID') || TOPIC_SHEET_DEFAULT);
+  const data = ss.getSheets()[0].getDataRange().getValues();
+  const head = data[0].map(h => String(h).trim());
+  let tc = head.indexOf('일기 주제'); if (tc < 0) tc = head.findIndex(h => /주제/.test(h)); if (tc < 0) tc = 1;
+  let nc = head.indexOf('번호'); if (nc < 0) nc = 0;
+  const rows = data.slice(1).map(r => ({ no: String(r[nc] || '').trim(), topic: String(r[tc] || '').trim() })).filter(r => r.topic.length >= 2);
+  try { cache.put('TOPIC_DB', JSON.stringify(rows), 600); } catch (e) {}
+  return rows;
+}
+function pickRandom_(arr, n) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a.slice(0, n);
+}
+
+/**
+ * p.mode: 'db'  → 주제 DB에서 하나 뽑아 5학년에 맞게 다듬고 비계를 붙인다 (생각은 그대로, 맞춤법만 바로잡기)
+ *         'new' → DB 주제들의 분위기를 참고해 새 주제를 만든다
+ * p.keyword: (선택) 계절·행사 등 반영할 낱말.  p.exclude: 최근에 쓴 DB 번호들 (다시 안 뽑게)
+ */
+function generateTopic_(p) {
+  const db = topicDb_();
+  if (!db.length) throw new Error('주제 DB 시트에 주제가 없어요.');
+  const keyword = String(p.keyword || '').trim().slice(0, 30);
+  const exclude = (p.exclude || []).map(String);
+  let picked = null, prompt;
+  const common =
+    '\n\n초등학교 5학년이 "글똥누기"(5~10분 동안 자유롭게 생각을 펼쳐 쓰는 짧은 글)로 쓸 주제와 글쓰기 도움을 만들어주세요.' +
+    '\n조건:' +
+    '\n- topic: 아이에게 말을 거는 한 문장 (40자 이내, 맞춤법 정확하게)' +
+    '\n- tips: 어떻게 쓰면 좋을지 한두 문장, "~해 봐" 말투' +
+    '\n- questions: 생각을 꺼내는 질문 3개 (예/아니오로 끝나지 않게, 아이 자신의 경험·상상을 묻기)' +
+    '\n- starters: 첫 문장을 여는 짧은 시작 말 2개 (10자 이내, 완성된 문장 금지. 예: "내가 만약", "그날 아침")' +
+    '\n- words: 이 글에 쓰면 좋은 표현 낱말 4개 (감정·감각·꾸며 주는 말 위주)' +
+    '\n- 무섭거나 잔인하거나, 특정 친구를 놀리거나, 가정 형편·외모를 드러내게 하는 주제는 피하세요.' +
+    '\n다른 설명 없이 JSON만: {"topic":"","tips":"","questions":["","",""],"starters":["",""],"words":["","","",""]}';
+  if (p.mode === 'new') {
+    const examples = pickRandom_(db, 15).map(r => '- ' + r.topic).join('\n');
+    prompt = '아래는 우리 반이 좋아한 글똥누기 주제들입니다. 이 분위기(엉뚱한 상상, 일상 경험, 생각해 볼 질문)를 참고해 겹치지 않는 새 주제를 하나 만들어주세요.' +
+      (keyword ? '\n이번 주제에는 "' + keyword + '"을(를) 자연스럽게 담아주세요.' : '') + '\n\n' + examples + common;
+  } else {
+    let pool = db.filter(r => exclude.indexOf(r.no) < 0);
+    if (keyword) { const k = pool.filter(r => r.topic.indexOf(keyword) >= 0); if (k.length) pool = k; }
+    if (!pool.length) pool = db;
+    picked = pickRandom_(pool, 1)[0];
+    prompt = '주제 DB에서 뽑은 주제: "' + picked.topic + '"' +
+      '\n이 주제의 생각과 재미는 그대로 살리고, 맞춤법과 띄어쓰기만 바로잡아 아이에게 묻는 문장으로 다듬어주세요. 장난처럼 의미 없는 주제라면 비슷한 분위기의 쓸 만한 주제로 바꿔주세요.' + common;
+  }
+  const out = callGemini(prompt);
+  const arr = (v, n) => (Array.isArray(v) ? v : []).map(x => String(x).trim()).filter(Boolean).slice(0, n);
+  return {
+    topic: String(out.topic || '').trim(), tips: String(out.tips || '').trim(),
+    questions: arr(out.questions, 3), starters: arr(out.starters, 2), words: arr(out.words, 4),
+    source: picked ? 'db' : 'ai', dbNo: picked ? picked.no : '', dbTopic: picked ? picked.topic : '', keyword: keyword
+  };
 }
 
 /* ═════════════════════ 오늘의 어휘·독해 (기존 프롬프트 그대로) ═════════════════════ */

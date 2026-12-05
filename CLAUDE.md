@@ -31,9 +31,12 @@
 ```
 meta/currentYear                 학생이 로그인하는 학년도 ("2027")
 meta/years/{y}                   {label, createdAt}
-shared/topicBank/{id}            {topic, tips}         모든 학년도 공용
+shared/topicBank/{id}            {topic, tips}         모든 학년도 공용 (손으로 넣은 주제)
+shared/topicArchive/{id}         {topic, tips, questions[], starters[], words[], source:'db'|'ai', dbNo, dbTopic, keyword, createdAt, useCount, lastUsed}  AI로 만든 글똥누기 주제 보관함 (공용)
 years/{y}/students/{sid}         {name, loginId, mustChange}
-years/{y}/settings               {topic, tips}         글똥누기 오늘의 주제
+years/{y}/settings               {topic, tips, questions[], starters[], words[], archiveId}   글똥누기 오늘의 주제 (+비계)
+years/{y}/moodIdx/{sid}/{date} = true                   감정을 남긴 날짜 목록 (학생 알림 내역에서 지난 감정 댓글 찾기)
+years/{y}/notiHidden/{sid|teacher}/{알림키} = true       지운 알림 (지워야 안 보임)
 years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
@@ -57,6 +60,15 @@ private/daily/{y}/{date}/{kind}  정답 포함 원본
 - 문단 = 중심 문장 + 뒷받침 문장, **목표 3문장**(`SENTENCE_GOAL`). 문장 점검은 **안내만**(막지 않음).
 - 이어주는 말은 버튼으로 넣고 뒤 문장은 아이가 직접. 앞 문단 끝 문장을 보여 줘서 이어 쓰게 함.
 - AI 피드백은 대신 고쳐 쓰지 않는다. `sentenceTip {quote, question}`으로 아이 문장 하나에 질문만.
+
+## 4-2. 글똥누기 주제 만들기 (`src/views/topicMaker.jsx`, GAS `generateTopic_`)
+- 주제 DB = 선생님 구글 시트(기본 ID는 Code.gs `TOPIC_SHEET_DEFAULT`, 속성 `TOPIC_SHEET_ID`로 바꿈). 첫 탭, 머리글 '일기 주제'·'번호'.
+- 📚 DB에서 뽑기: 하나 뽑아 맞춤법만 다듬고 비계 생성 (최근 40개 보관함에 있는 번호는 피함). ✨ 새 주제: DB 15개를 분위기 예시로 새로 만듦.
+- 만든 건 **모두 보관함에 자동 저장**. "오늘의 주제로 정하기"를 눌러야 학생에게 나감. 손으로 주제 글자를 바꾸면 비계는 지움.
+
+## 4-3. 알림
+- 읽은 알림도 내역에 남고 ✕/모두 지우기로만 사라짐(`notiHidden`). 누르면 그 페이지로 이동 + 반짝(`lib/focus.js`).
+- 학생: 오늘 감정 댓글 → 메뉴 카드, 지난 감정 댓글 → `MoodDetailView`, 글 댓글 → 글 보기. 선생님: 답글 → 그 감정/글 카드.
 
 ## 5. 학년도 규칙
 - 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.

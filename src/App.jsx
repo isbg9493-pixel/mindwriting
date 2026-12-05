@@ -5,13 +5,14 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, fmtDate } from './lib/constants.js';
 import { NotificationBell } from './components/common.jsx';
 import { ForcePasswordChange, LoginView } from './views/auth.jsx';
-import { MoodCheckIn } from './views/mood.jsx';
+import { MoodCheckIn, MoodDetailView } from './views/mood.jsx';
 import { StudentMenu } from './views/student.jsx';
 import { WritingDetailView, StudentWritingsBrowse } from './views/writing.jsx';
 import { WritingArea } from './views/writingArea.jsx';
 import { VocabStudy, ReadingStudy } from './views/study.jsx';
 import { TeacherDashboard } from './views/teacher.jsx';
-import { runAction, setSession, clearSession, loadMeta, getViewYear, setViewYear, getMeta } from './lib/api.js';
+import { runAction, setSession, clearSession, loadMeta, getViewYear, setViewYear, getMeta, notiKey } from './lib/api.js';
+import { focusEl } from './lib/focus.js';
 import { CONFIG_OK, login as fbLogin, logout as fbLogout, watchAuth, whoAmI, fbGet } from './lib/firebase.js';
 
 function App() {
@@ -30,7 +31,20 @@ function App() {
   const [todayMoodStudentReply, setTodayMoodStudentReply] = useState('');
   const [todayMoodCommentAt, setTodayMoodCommentAt] = useState('');
   const [viewingWriting, setViewingWriting] = useState(null);
+  const [moodDetailDate, setMoodDetailDate] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  const [hiddenNotis, setHiddenNotis] = useState([]);   // 🆕 지운 알림 (지워야 안 보임)
+  const visibleNotis = notifications.filter(n => hiddenNotis.indexOf(notiKey(n.key)) < 0);
+  const loadHidden = () => runAction('getHiddenNotis').then(setHiddenNotis).catch(() => {});
+  const deleteNotis = (keys) => {
+    setHiddenNotis(prev => prev.concat(keys.map(notiKey)));
+    runAction('hideNotis', { keys }).catch(() => {});
+  };
+  /* 🆕 감정 댓글 알림 → 메뉴의 감정 댓글 카드로 이동해서 반짝 */
+  const openMoodComment = () => {
+    if (view !== 'studentMenu') goStudentMenu();
+    focusEl('mood-comment-card');
+  };
   const [forcedStep, setForcedStep] = useState(false); // 🆕 감정체크 후 어휘→독해 강제 진행 모드
   
   const getLocalToday = () => fmtDate(new Date());
@@ -86,6 +100,7 @@ function App() {
 
   // 🆕 로그인 직후 필요한 데이터를 받아와서 화면을 결정 (강제 비번 변경을 마친 뒤에도 재사용)
   const proceedAfterLogin = async (uid) => {
+    loadHidden();
     // 기존엔 checkTodayStatus → getSettings → getVocabStatus → getReadingStatus로 최대 4번 왕복했는데,
     // 로그인 직후 필요한 데이터를 서버에서 한 번에 묶어서 받아옴 (왕복 1회)
     const bundle = await callAPI('getLoginBundle', { userId: uid, date: today });
@@ -118,6 +133,7 @@ function App() {
   const enterTeacher = async () => {
     await loadMeta();
     setViewYearState(getViewYear());
+    loadHidden();
     setView('teacherDash');
   };
 
@@ -170,8 +186,8 @@ function App() {
 
   };
 
-  const logout = async () => { await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setView('login'); };
-  const changeViewYear = (y) => { setViewYear(y); setViewYearState(String(y)); };
+  const logout = async () => { await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setHiddenNotis([]); setView('login'); };
+  const changeViewYear = (y) => { setViewYear(y); setViewYearState(String(y)); setNotifications([]); loadHidden(); };
 
   const goStudentMenu = async () => {
      setForcedStep(false);
@@ -216,7 +232,7 @@ function App() {
               <button key={t} type="button" onClick={() => setTheme(t)} className={`w-8 h-8 rounded-full border-2 ${theme === t ? 'border-gray-800 scale-110 shadow-inner' : 'border-transparent'} ${THEMES[t].btn} transition-all cursor-pointer hover:scale-110`} />
             ))}
           </div>
-          {currentUser && <NotificationBell items={notifications} th={th} />}
+          {currentUser && <NotificationBell items={visibleNotis} th={th} onDelete={(k) => deleteNotis([k])} onClear={deleteNotis} />}
           {currentUser && (
             <button type="button" onClick={logout} className="flex items-center gap-1.5 text-sm font-bold bg-white px-5 py-2.5 rounded-xl shadow-md border border-gray-200 hover:bg-gray-100 transition-all text-gray-800">
               🏃 로그아웃
@@ -265,11 +281,14 @@ function App() {
             onOpenVocab={() => { setForcedStep(false); setView('vocab'); }}
             onOpenReading={() => { setForcedStep(false); setView('reading'); }}
             onNotifications={setNotifications}
+            onOpenMoodComment={openMoodComment}
+            onOpenMoodDetail={(d) => { setMoodDetailDate(d); setView('moodDetail'); }}
             th={th}
           />
         )}
         {view === 'writing' && <WritingArea type={selectedWritingType} userId={currentUser.id} today={today} teacherSettings={teacherSettings} callAPI={callAPI} onComplete={async (data) => { const res = await callAPI('saveWriting', data); if (res) { goStudentMenu(); alertMsg("멋진 글을 제출했어! 내일 또 만나자!"); } }} onBack={goStudentMenu} th={th} />}
         {view === 'viewWriting' && <WritingDetailView writing={viewingWriting} th={th} onBack={goStudentMenu} callAPI={callAPI} />}
+        {view === 'moodDetail' && <MoodDetailView key={moodDetailDate} userId={currentUser.id} date={moodDetailDate} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
         {view === 'myWritingsBrowse' && <StudentWritingsBrowse userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
         {view === 'vocab' && <VocabStudy userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} mandatory={forcedStep} onContinue={handleVocabDone} />}
         {view === 'reading' && <ReadingStudy userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} mandatory={forcedStep} onContinue={handleReadingDone} />}

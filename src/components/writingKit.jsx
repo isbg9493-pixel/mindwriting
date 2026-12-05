@@ -1,5 +1,5 @@
 /* 글쓰기 도움 도구 (2026-12 개편): 모범 문단 엿보기, 문단 편집기, 문장 점검 표시, AI 문장 질문 */
-import { useState, useRef } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { ROLE_STYLE, SENTENCE_GOAL } from '../lib/scaffold.js';
 import { checkParagraph, countSentences } from '../lib/sentence.js';
 
@@ -50,14 +50,18 @@ export function SentenceCount({ text, goal }) {
 /** 문단 편집기: 생각 질문 + 중심 문장 안내 + 앞 문단 끝 문장 + 이어주는 말 보관함 + 문장 수·점검 */
 export function ParagraphEditor({ index, section, value, onChange, note, prevLast, connectors, th, active, onFocus }) {
   const ta = useRef(null);
+  const pending = useRef(null);   // 이어주는 말을 넣은 뒤 커서를 둘 자리
+  useLayoutEffect(() => {
+    if (pending.current != null && ta.current) { const pos = pending.current; pending.current = null; ta.current.focus(); ta.current.setSelectionRange(pos, pos); }
+  }, [value]);
   const insert = (phrase) => {
     const el = ta.current, v = value || '';
     if (!el) return onChange((phrase + ' ' + v).trim());
     const at = el.selectionStart != null && document.activeElement === el ? el.selectionStart : 0;
     const before = v.slice(0, at), after = v.slice(at);
     const add = (before && !/\s$/.test(before) ? ' ' : '') + phrase + ' ';
+    pending.current = (before + add).length;
     onChange(before + add + after.replace(/^\s+/, ''));
-    setTimeout(() => { el.focus(); const pos = (before + add).length; el.setSelectionRange(pos, pos); }, 0);
   };
   return (
     <div className={`rounded-2xl p-4 transition-colors ${active ? 'bg-white ring-2 ring-gray-200 shadow-sm' : 'bg-white/60'}`}>
@@ -104,6 +108,34 @@ export function SentenceTip({ tip }) {
       <p className="text-xs font-bold text-yellow-800 mb-1">✏️ 이 문장을 다듬어 볼까?</p>
       <p className="text-sm text-gray-800 bg-white rounded-lg px-2 py-1 mb-1">"{tip.quote}"</p>
       <p className="text-sm text-gray-700">{tip.question}</p>
+    </div>
+  );
+}
+
+/** 🆕 글똥누기 도움: 선생님이 고른 주제의 생각 질문 + (막히면) 시작 도움·낱말 */
+export function GeulttongHelp({ settings, onStart }) {
+  const [open, setOpen] = useState(false);
+  const qs = (settings && settings.questions) || [], st = (settings && settings.starters) || [], ws = (settings && settings.words) || [];
+  if (!qs.length && !st.length && !ws.length) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      {qs.length > 0 && (
+        <div>
+          <p className="text-xs font-bold text-yellow-800 mb-1">🤔 생각 질문</p>
+          <ul className="text-sm text-gray-700 space-y-0.5">{qs.map((q, i) => <li key={i}>• {q}</li>)}</ul>
+        </div>
+      )}
+      {(st.length > 0 || ws.length > 0) && (
+        <div>
+          <button type="button" onClick={() => setOpen(!open)} className="text-xs font-bold text-gray-500 hover:underline">{open ? '도움 접기 ▲' : '🧭 막히면 보기 ▾'}</button>
+          {open && (
+            <div className="mt-2 flex flex-wrap gap-4 animate-fade-in">
+              {st.length > 0 && <div><p className="text-xs font-bold text-gray-500 mb-1">이렇게 시작해 볼까? (누르면 들어가)</p><div className="flex gap-1.5 flex-wrap">{st.map((x, i) => <button type="button" key={i} onClick={() => onStart && onStart(x)} className="text-xs font-bold px-2.5 py-1 rounded-full bg-white text-green-700 border-2 border-green-200 hover:bg-green-50">{x}…</button>)}</div></div>}
+              {ws.length > 0 && <div><p className="text-xs font-bold text-gray-500 mb-1">써 보면 좋은 낱말</p><div className="flex gap-1.5 flex-wrap">{ws.map((x, i) => <span key={i} className="text-xs font-bold px-2.5 py-1 rounded-full bg-white text-sky-700 border-2 border-sky-200">{x}</span>)}</div></div>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

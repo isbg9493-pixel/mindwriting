@@ -18,7 +18,9 @@ TREE = {
   'private': {'users': {'2026': {'s01': {'id': 's01', 'pw': 'abcd', 'name': '김하늘', 'mustChangePassword': False}}}},
   'years': {'2026': {'students': {'s01': {'name': '김하늘', 'loginId': 's01'}},
                      'settings': {'topic': '겨울 방학에 하고 싶은 일', 'tips': '세 가지만 골라봐'},
-                     'writings': {'s01': {'old1': {'date': '2026-11-20', 'type': 'diary', 'final': '예전 글', 'originalDraft': '예전 초안'}}}}},
+                     'writings': {'s01': {'old1': {'date': '2026-11-20', 'type': 'diary', 'final': '예전 글', 'originalDraft': '예전 초안'}}},
+                     'moods': {'2026-11-28': {'s01': {'category': 'blue', 'emotion': '속상함', 'intensity': 3, 'reason': '받아쓰기를 못 봐서', 'comment': '다음엔 잘할 거야', 'commentSeen': False, 'commentAt': '2026-11-28T09:00:00Z'}}},
+                     'moodIdx': {'s01': {'2026-11-28': True}}}},
   'shared': {'topicBank': {'t1': {'topic': '내가 좋아하는 계절', 'tips': ''}}}
 }
 def parts(p): return [x for x in p.split('/') if x]
@@ -82,6 +84,10 @@ def gas(body):
         setp(f'years/{who["y"]}/quiz/{who["sid"]}/{p["date"]}/{p["kind"]}', out)
         setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', out['score'])
         return out
+    if a == 'generateTopic':
+        n = len((TREE.get('shared') or {}).get('topicArchive') or {}) + 1
+        return {'topic': f'눈이 펑펑 오면 하고 싶은 일 {n}', 'tips': '떠오르는 장면을 그리듯 써 봐', 'questions': ['어디서?', '누구와?', '어떤 소리?'],
+                'starters': ['창밖을 보니', '내가 만약'], 'words': ['소복소복', '뽀드득', '설레는', '차가운'], 'source': 'db' if p['mode'] == 'db' else 'ai', 'dbNo': '1' if p['mode'] == 'db' else '', 'dbTopic': '겨울이 왔다는 것을 느낀 순간이 있나요?', 'keyword': p.get('keyword', '')}
     if a == 'generateFeedback':
         return {'strengths': '솔직해서 좋아', 'weaknesses': '조금 더 자세히', 'questions': '왜 그랬을까?', 'guidelines': '예를 하나 넣어봐', 'sentenceTip': {'quote': '나는 속상했다.', 'question': '왜 속상했는지 까닭을 이어 써 볼까?'}}
     raise Exception('unknown ' + a)
@@ -211,6 +217,43 @@ async def main():
         await st.wait_for_timeout(300)
         assert TREE['years']['2026']['moods'][TODAY]['s01']['studentReply'] == '네!'
         print('학생 답글 OK')
+
+        # 🆕 알림 내역: 지난 감정 댓글 → 그 페이지로, 읽어도 남고 ✕ 로만 지워짐
+        await st.get_by_role('button', name='알림').click()
+        await st.get_by_text('11/28 감정 댓글').wait_for()
+        await st.get_by_text('11/28 감정 댓글').click()
+        await st.get_by_text('2026-11-28의 내 마음').wait_for()
+        await st.get_by_text('다음엔 잘할 거야').wait_for()
+        assert TREE['years']['2026']['moods']['2026-11-28']['s01']['commentSeen'] is True
+        await st.get_by_text('← 메뉴로 돌아가기').click()
+        await st.get_by_text('어떤 글을 써볼까?').wait_for()
+        await st.get_by_role('button', name='알림').click()
+        await st.get_by_text('11/28 감정 댓글').wait_for()   # 읽어도 남아 있음
+        n0 = await st.get_by_role('button', name='알림 지우기').count()
+        await st.get_by_role('button', name='알림 지우기').first.click()
+        await st.wait_for_timeout(300)
+        assert await st.get_by_role('button', name='알림 지우기').count() == n0 - 1
+        assert TREE['years']['2026']['notiHidden']['s01'], '지운 알림 저장'
+        await st.reload(); await st.get_by_text('어떤 글을 써볼까?').wait_for()
+        await st.get_by_role('button', name='알림').click()
+        await st.wait_for_timeout(500)
+        assert await st.get_by_role('button', name='알림 지우기').count() == n0 - 1, '새로고침 뒤에도 지운 알림은 안 보임'
+        await st.keyboard.press('Escape'); await st.mouse.click(5, 300)
+        print('알림 내역 OK')
+
+        # 🆕 글똥누기 주제 만들기 → 보관함 → 오늘의 주제
+        await te.get_by_role('button', name='선생님 설정').click()
+        await te.get_by_placeholder('반영할 낱말 (선택) 예: 크리스마스, 눈').fill('눈')
+        await te.get_by_role('button', name='📚 주제 DB에서 뽑기').click()
+        await te.get_by_text('"눈이 펑펑 오면 하고 싶은 일 1"').wait_for()
+        await te.get_by_role('button', name='🔄 다시 만들기').click()
+        await te.get_by_text('"눈이 펑펑 오면 하고 싶은 일 2"').wait_for()
+        await te.get_by_text('🗄️ 만든 주제 보관함 (2)').wait_for()
+        await te.screenshot(path=f'{SHOTS}/t-topic.png', full_page=False)
+        await te.get_by_role('button', name='오늘의 주제로').last.click()
+        await te.wait_for_timeout(400)
+        st_set = TREE['years']['2026']['settings']; assert st_set['topic'] == '눈이 펑펑 오면 하고 싶은 일 1' and st_set['questions'], st_set
+        print('주제 만들기·보관함 OK')
 
         # 학년도: 2027 만들기 → 학생 로그인 학년도로 지정 → 새 학생 가입 → 학년도 분리 확인
         await te.get_by_role('button', name='선생님 설정').click()
