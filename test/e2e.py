@@ -16,7 +16,7 @@ TODAY = time.strftime('%Y-%m-%d')
 TREE = {
   'meta': {'currentYear': '2026', 'years': {'2026': {'label': '2026학년도'}}},
   'private': {'users': {'2026': {'s01': {'id': 's01', 'pw': 'abcd', 'name': '김하늘', 'mustChangePassword': False}}}},
-  'years': {'2026': {'students': {'s01': {'name': '김하늘', 'loginId': 's01'}},
+  'years': {'2026': {'students': {'s01': {'name': '김하늘', 'loginId': 's01'}, 's02': {'name': '박솔', 'loginId': 's02'}, 's03': {'name': '최별', 'loginId': 's03'}},
                      'settings': {'topic': '겨울 방학에 하고 싶은 일', 'tips': '세 가지만 골라봐'},
                      'writings': {'s01': {'old1': {'date': '2026-11-20', 'type': 'diary', 'final': '예전 글', 'originalDraft': '예전 초안'}}},
                      'moods': {'2026-11-28': {'s01': {'category': 'blue', 'emotion': '속상함', 'intensity': 3, 'reason': '받아쓰기를 못 봐서', 'comment': '다음엔 잘할 거야', 'commentSeen': False, 'commentAt': '2026-11-28T09:00:00Z'}}},
@@ -254,6 +254,66 @@ async def main():
         await te.wait_for_timeout(400)
         st_set = TREE['years']['2026']['settings']; assert st_set['topic'] == '눈이 펑펑 오면 하고 싶은 일 1' and st_set['questions'], st_set
         print('주제 만들기·보관함 OK')
+
+        # 🆕 학급살이 설문: 선생님 열기 → 학생 응답 → 요약·학생별 비교 → 이름 수정 반영
+        await te.get_by_role('button', name='학급살이 설문').click()
+        await te.get_by_text('아직 연 설문이 없어요').wait_for()
+        await te.locator('input.w-28').fill('2026-12')
+        await te.get_by_role('button', name='📋 이 달 설문 열기').click()
+        await te.get_by_text('학생 응답 받는 중').wait_for()
+        assert TREE['years']['2026']['survey']['2026-12']['open'] is True
+        assert TREE['years']['2026']['roster']['s02']['name'] == '박솔'
+        await st.reload(); await st.get_by_text('12월 학급살이 되돌아보기').wait_for()
+        await st.get_by_text('12월 학급살이 되돌아보기').click()
+        await st.get_by_role('button', name='시작하기').click()
+        await st.get_by_role('button', name='다음 →').click()
+        await st.get_by_text('번 문항에 답해 줘').wait_for()
+        for i in range(15): await st.locator('div.grid-cols-5').nth(i).get_by_role('button').nth(3).click()
+        await st.get_by_role('button', name='다음 →').click()
+        assert await st.get_by_role('button', name='김하늘').count() == 0, '나 자신은 빠져야 함'
+        # 1블록
+        await st.get_by_role('button', name='박솔').first.click()
+        await st.locator('textarea').fill('박솔은 모둠 활동에서 친구 말을 끝까지 들어 줬어요.')
+        await st.get_by_role('button', name='다음 →').click()
+        # 2블록: 2-1, 2-3, 2-4 고르기 + 2-2, 2-5 쓰기
+        grids = st.locator('div.grid.grid-cols-3')
+        await grids.nth(0).get_by_role('button', name='최별').click()
+        await grids.nth(1).get_by_role('button', name='박솔').click()
+        await grids.nth(2).get_by_role('button', name='최별').click()
+        tas = st.locator('textarea')
+        await tas.nth(0).fill('최별이 요즘 말을 부드럽게 해요.'); await tas.nth(1).fill('더 친해지고 싶어서요.')
+        await st.get_by_role('button', name='다음 →').click()
+        # 3블록: 없음 → 글쓰기 건너뜀
+        await st.get_by_role('button', name='없다고 생각합니다').click()
+        await st.get_by_text('이 질문은 건너뛰어도 돼').wait_for()
+        await st.get_by_role('button', name='다음 →').click()
+        await st.get_by_role('button', name='없다고 생각합니다').click()
+        await st.get_by_role('button', name='다음 →').click()
+        await st.locator('textarea').fill('같이 놀면 더 즐거울 거야.')
+        await st.get_by_role('button', name='다음 →').click()
+        await st.get_by_role('button', name='없음', exact=True).click()
+        await st.get_by_role('button', name='다음 →').click()
+        await st.get_by_text('마지막으로 확인해 줘').wait_for()
+        await st.screenshot(path=f'{SHOTS}/s-survey-review.png', full_page=True)
+        await st.get_by_role('button', name='✅ 제출하기').click()
+        await st.get_by_text('설문을 냈어!').wait_for()
+        r = TREE['years']['2026']['surveyRes']['2026-12']['s01']
+        assert r['q1_1'] == ['s02'] and r['q3_2'] == '' and len(r['self']) == 15 and r['self'][0] == 4, r
+        assert await st.get_by_text('12월 학급살이 되돌아보기').count() == 0, '낸 뒤엔 카드가 사라짐'
+        await te.reload(); await te.get_by_role('button', name='학급살이 설문').click()
+        await te.get_by_text('응답 1 / 3명').wait_for()
+        await te.screenshot(path=f'{SHOTS}/t-survey-summary.png', full_page=True)
+        await te.get_by_role('button', name='학생별 비교').click()
+        await te.locator('select').nth(2).select_option('s02')
+        await te.get_by_text('박솔은 모둠 활동에서').wait_for()
+        await te.screenshot(path=f'{SHOTS}/t-survey-student.png', full_page=True)
+        # 이름 수정 → 명단 반영
+        await te.get_by_role('button', name='선생님 설정').click()
+        await te.evaluate("window.prompt = () => '박솔이'")
+        await te.get_by_role('button', name='이름 수정').nth(1).click()
+        await te.wait_for_timeout(500)
+        assert TREE['years']['2026']['roster']['s02']['name'] == '박솔이' and TREE['years']['2026']['students']['s02']['name'] == '박솔이'
+        print('학급살이 설문 OK')
 
         # 학년도: 2027 만들기 → 학생 로그인 학년도로 지정 → 새 학생 가입 → 학년도 분리 확인
         await te.get_by_role('button', name='선생님 설정').click()

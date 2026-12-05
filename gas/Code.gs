@@ -180,7 +180,8 @@ function loginUser(p) {
     const s = generateSalt();
     db_('patch', 'private/users/' + y + '/' + sid, { pw: hashPassword(pw, s), salt: s });
   } else throw new Error('아이디나 비밀번호가 틀렸습니다.');
-  return studentToken_(y, sid, u.name, u.mustChangePassword);
+  const shown = db_('get', 'years/' + y + '/students/' + sid + '/name');   // 선생님이 고친 이름이 우선
+  return studentToken_(y, sid, shown || u.name, u.mustChangePassword);
 }
 function registerUser(p) {
   const y = currentYear_();
@@ -195,6 +196,7 @@ function registerUser(p) {
     const salt = generateSalt();
     db_('put', 'private/users/' + y + '/' + sid, { id: rawId, pw: hashPassword(p.pw, salt), salt: salt, name: name, mustChangePassword: false });
     db_('put', 'years/' + y + '/students/' + sid, { name: name, loginId: rawId, createdAt: new Date().toISOString() });
+    db_('put', 'years/' + y + '/roster/' + sid, { name: name });
   } finally { lock.releaseLock(); }
   return studentToken_(y, sid, name, false);
 }
@@ -225,10 +227,12 @@ function deleteStudentAccount(p) {
   const y = String(p.year), sid = String(p.userId || '');
   if (!sid) throw new Error('삭제할 학생 아이디가 없습니다.');
   const up = {};
-  up['students/' + sid] = null; up['writings/' + sid] = null; up['writeIdx/' + sid] = null; up['quiz/' + sid] = null;
+  up['students/' + sid] = null; up['roster/' + sid] = null; up['writings/' + sid] = null; up['writeIdx/' + sid] = null; up['quiz/' + sid] = null;
   const moodDates = db_('get', 'years/' + y + '/moods', undefined, 'shallow=true') || {};
   Object.keys(moodDates).forEach(d => { up['moods/' + d + '/' + sid] = null; });
   const sumDates = db_('get', 'years/' + y + '/quizSummary', undefined, 'shallow=true') || {};
+  const months = db_('get', 'years/' + y + '/surveyDone', undefined, 'shallow=true') || {};
+  Object.keys(months).forEach(m => { up['surveyRes/' + m + '/' + sid] = null; up['surveyDone/' + m + '/' + sid] = null; });
   Object.keys(sumDates).forEach(d => ['vocab', 'reading'].forEach(k => { up['quizSummary/' + d + '/' + k + '/' + sid] = null; }));
   db_('patch', 'years/' + y, up);
   db_('delete', 'private/users/' + y + '/' + sid);
@@ -549,6 +553,7 @@ function migrateFromSheet() {
     const sid = fbKey_(u.id);
     pv['users/' + YEAR + '/' + sid] = { id: String(u.id), pw: String(u.pw || ''), salt: String(u.salt || ''), name: String(u.name || ''), mustChangePassword: toBool(u.mustChangePassword) };
     yp['students/' + sid] = { name: String(u.name || ''), loginId: String(u.id), mustChange: toBool(u.mustChangePassword) };
+    yp['roster/' + sid] = { name: String(u.name || '') };
   });
 
   rows_(ss, 'MoodLogs').forEach(m => {

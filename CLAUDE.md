@@ -37,6 +37,11 @@ years/{y}/students/{sid}         {name, loginId, mustChange}
 years/{y}/settings               {topic, tips, questions[], starters[], words[], archiveId}   글똥누기 오늘의 주제 (+비계)
 years/{y}/moodIdx/{sid}/{date} = true                   감정을 남긴 날짜 목록 (학생 알림 내역에서 지난 감정 댓글 찾기)
 years/{y}/notiHidden/{sid|teacher}/{알림키} = true       지운 알림 (지워야 안 보임)
+years/{y}/roster/{sid}           {name}                친구 고르기용 명단 (같은 학년도 학생 읽기, 아이디 없음)
+years/{y}/survey/{YYYY-MM}       {title, intro, self[], blocks[], open, openedAt, closedAt}  그 달 학급살이 설문 (열 때 문항 복사)
+years/{y}/surveyRes/{월}/{sid}   {at, self[], q1_1[], q1_2, …}   응답 — 선생님만 읽음, 학생은 열려 있을 때 한 번만 씀
+years/{y}/surveyDone/{월}/{sid} = true                  냈는지 표시 (학생 자기 것 읽기)
+shared/surveyTemplate            {title, intro, self[]}  설문 문항 고치기 저장본
 years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
@@ -69,6 +74,12 @@ private/daily/{y}/{date}/{kind}  정답 포함 원본
 ## 4-3. 알림
 - 읽은 알림도 내역에 남고 ✕/모두 지우기로만 사라짐(`notiHidden`). 누르면 그 페이지로 이동 + 반짝(`lib/focus.js`).
 - 학생: 오늘 감정 댓글 → 메뉴 카드, 지난 감정 댓글 → `MoodDetailView`, 글 댓글 → 글 보기. 선생님: 답글 → 그 감정/글 카드.
+
+## 4-4. 학급살이 되돌아보기 (월말 설문) — `views/survey.jsx`(학생), `views/surveyAdmin.jsx`(선생님), `lib/surveyTemplate.js`
+- 원본: 구글 설문 "학급살이 되돌아보기"(자기평가 15문항 + 친구 돌아보기 1-1~6-2). 이름 고르기 없앰(로그인), 친구 고르기에서 나 제외, "없음"이면 이유 쓰기 생략.
+- 제출하면 고칠 수 없음. 쓰는 중엔 기기에 자동 저장(`ms_survey_…`).
+- 선생님: 월별 열기·마감, 반 전체 요약, 학생별 달마다 비교(받은 지목 수·자기평가 변화·친구들이 쓴 글), 응답 원문, 문항 고치기, 달 단위 지우기.
+- **개인정보**: 응답은 Gemini 등 외부로 절대 보내지 않는다. 친구 지목은 확인 안 된 의견이라는 안내를 화면에 유지. 학생 이름은 선생님 설정 → 학생 계정 관리 → 이름 수정 (students·roster 동시 수정).
 
 ## 5. 학년도 규칙
 - 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.

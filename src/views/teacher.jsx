@@ -5,6 +5,7 @@ import { DateSelector } from '../components/common.jsx';
 import { loadMeta, saveMeta } from '../lib/api.js';
 import { focusEl } from '../lib/focus.js';
 import { TopicMaker } from './topicMaker.jsx';
+import { SurveyAdmin } from './surveyAdmin.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
 function YearManager({ viewYear, onChangeYear, alertMsg }) {
@@ -401,6 +402,17 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
     }
   };
 
+  // 🆕 학생 이름 고치기 (명단·설문 친구 고르기·대시보드에 바로 반영)
+  const handleRenameStudent = async (userId, name) => {
+    const n = prompt('새 이름을 적어주세요.', name || '');
+    if (n == null || !n.trim() || n.trim() === name) return;
+    const res = await callAPI('renameStudent', { userId, name: n.trim() });
+    if (res) {
+      setData(prev => ({ ...prev, users: (prev.users || []).map(u => String(u.id) === String(userId) ? { ...u, name: res.name } : u) }));
+      alertMsg('이름을 "' + res.name + '"(으)로 바꿨어요.');
+    }
+  };
+
   // 🆕 학생이 비밀번호를 잊어버렸을 때 기본값(1234)으로 초기화
   const handleResetStudentPassword = async (userId, name) => {
     if (!confirm(`${name} 학생의 비밀번호를 기본값(1234)으로 초기화할까요?`)) return;
@@ -560,6 +572,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         <button onClick={()=>setActiveTab('moods')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>감정 카테고리</button>
         <button onClick={()=>setActiveTab('writings')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>글 모아보기 (스플릿 뷰)</button>
         <button onClick={()=>setActiveTab('vocabReading')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해 현황</button>
+        <button onClick={()=>setActiveTab('survey')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
         <button onClick={()=>setActiveTab('settings')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
       </div>
 
@@ -954,6 +967,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
           </div>
         )}
 
+        {activeTab === 'survey' && <SurveyAdmin callAPI={callAPI} alertMsg={alertMsg} students={students} />}
+
         {activeTab === 'vocabReading' && (
           <div className="animate-fade-in space-y-6">
             <p className="text-sm font-bold text-gray-500">📅 {selectedDate} 기준 현황이에요. 상단 날짜 선택기로 다른 날짜도 볼 수 있어요.</p>
@@ -1147,6 +1162,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                     <div key={s?.id || Math.random()} className="flex justify-between items-center p-3 bg-white rounded-xl border border-gray-200">
                       <span className="font-bold text-gray-700">{s?.name || '이름없음'} <span className="text-xs text-gray-400 font-normal">({s?.id})</span></span>
                       <div className="flex items-center gap-3">
+                        <button type="button" onClick={() => handleRenameStudent(s?.id, s?.name)} className="text-xs font-bold text-gray-500 hover:text-gray-800 hover:underline">이름 수정</button>
                         <button type="button" onClick={() => handleResetStudentPassword(s?.id, s?.name)} className="text-xs font-bold text-blue-500 hover:text-blue-700 hover:underline">비밀번호 초기화</button>
                         <button type="button" onClick={() => handleDeleteStudent(s?.id, s?.name)} className="text-xs font-bold text-red-500 hover:text-red-700 hover:underline">계정·데이터 삭제</button>
                       </div>

@@ -182,6 +182,13 @@ const A = {
     Object.keys(moods || {}).forEach((date) => Object.keys(moods[date] || {}).forEach((sid) => { if (moods[date][sid].category) moodLogs.push(mapMood(date, sid, moods[date][sid])); }));
     const list = [];
     Object.keys(writings || {}).forEach((sid) => Object.keys(writings[sid] || {}).forEach((id) => list.push(mapWriting(id, sid, writings[sid][id]))));
+    /* 친구 고르기 명단(roster)을 학생 명단과 맞춰 둔다 (예전 학생·가입 직후 학생) */
+    fbGet(P('roster')).then((ro) => {
+      ro = ro || {}; const up = {};
+      users.forEach((u) => { if (!ro[u.id] || ro[u.id].name !== u.name) up[u.id] = { name: u.name }; });
+      Object.keys(ro).forEach((sid) => { if (!students || !students[sid]) up[sid] = null; });
+      if (Object.keys(up).length) return fbUpdate(P('roster'), up);
+    }).catch(() => {});
     /* 감정 날짜 목록(moodIdx)이 없는 예전 기록을 한 번 채워 둔다 (학생 알림 내역에서 지난 감정 댓글을 찾을 수 있게) */
     fbGet(P('moodIdx')).then((idx) => {
       idx = idx || {}; const up = {};
@@ -227,6 +234,55 @@ const A = {
     return Object.assign({}, settings, { questions: toList(settings.questions), starters: toList(settings.starters), words: toList(settings.words) });
   },
   async deleteArchivedTopic({ id }) { await fbRemove('shared/topicArchive/' + id); return { deleted: true, id }; },
+
+  /* ───────── 🆕 학급살이 되돌아보기 (월말 설문) ─────────
+   * survey/{월}        그 달 설문 문항(열 때 복사) + open      → 같은 학년도 학생 읽기
+   * surveyRes/{월}/{sid} 응답                                 → 선생님만 읽기, 학생은 한 번만 쓰기
+   * surveyDone/{월}/{sid} = true                              → 학생이 냈는지 확인용
+   * roster/{sid}       {name}  친구 고르기용 명단              → 같은 학년도 학생 읽기 (아이디는 안 담음) */
+  async getRoster() {
+    const r = (await fbGet(P('roster'))) || {};
+    return Object.keys(r).map((sid) => ({ id: sid, name: (r[sid] && r[sid].name) || '' })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  },
+  async getSurveyTemplate() { return fbGet('shared/surveyTemplate'); },
+  async saveSurveyTemplate(t) { await fbSet('shared/surveyTemplate', t); return t; },
+  async getSurveys() { return (await fbGet(P('survey'))) || {}; },
+  async openSurvey({ month, template }) {
+    const cur = await fbGet(P('survey/' + month));
+    if (cur) { await fbUpdate(P('survey/' + month), { open: true, reopenedAt: nowIso() }); return cur; }
+    const meta = Object.assign({}, template, { month, open: true, openedAt: nowIso() });
+    await fbSet(P('survey/' + month), meta);
+    return meta;
+  },
+  async closeSurvey({ month }) { await fbUpdate(P('survey/' + month), { open: false, closedAt: nowIso() }); return true; },
+  async getSurveyResponses({ month }) { return (await fbGet(P('surveyRes' + (month ? '/' + month : '')))) || {}; },
+  async deleteSurveyResponses({ month }) {
+    const up = {}; up['surveyRes/' + month] = null; up['surveyDone/' + month] = null; up['survey/' + month] = null;
+    await fbUpdate('years/' + Y(), up); return true;
+  },
+  /** 학생: 지금 열려 있고 아직 안 낸 설문 */
+  async getMyOpenSurveys({ userId }) {
+    const all = (await fbGet(P('survey'))) || {};
+    const open = Object.keys(all).filter((m) => all[m] && all[m].open).sort();
+    const done = await Promise.all(open.map((m) => fbGet(P('surveyDone/' + m + '/' + userId))));
+    return open.filter((m, i) => !done[i]).map((m) => Object.assign({ month: m }, all[m]));
+  },
+  async submitSurvey({ userId, month, answers }) {
+    if (await fbGet(P('surveyDone/' + month + '/' + userId))) throw new Error('이번 달 설문은 이미 냈어요.');
+    const up = {};
+    up['surveyRes/' + month + '/' + userId] = Object.assign({ at: nowIso() }, answers);
+    up['surveyDone/' + month + '/' + userId] = true;
+    await fbUpdate('years/' + Y(), up);
+    return { success: true };
+  },
+  /** 선생님: 학생 이름 고치기 (명단·친구 고르기에 바로 반영) */
+  async renameStudent({ userId, name }) {
+    const n = String(name || '').trim().slice(0, 20);
+    if (!n) throw new Error('이름을 적어주세요.');
+    const up = {}; up['students/' + userId + '/name'] = n; up['roster/' + userId + '/name'] = n;
+    await fbUpdate('years/' + Y(), up);
+    return { success: true, name: n };
+  },
 
   /* 🆕 알림 지우기: 지운 알림만 안 보이게 (읽은 알림은 그대로 남음) */
   async getHiddenNotis() {

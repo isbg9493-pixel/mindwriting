@@ -107,6 +107,26 @@
           "$sid": { ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid" }
         },
 
+        "roster": { ".read": "auth != null && auth.token.y === $y" },
+        "survey": { ".read": "auth != null && auth.token.y === $y" },
+        "surveyRes": {
+          "$m": {
+            "$sid": {
+              ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists() && root.child('years/' + $y + '/survey/' + $m + '/open').val() === true",
+              ".validate": "newData.hasChildren(['at'])"
+            }
+          }
+        },
+        "surveyDone": {
+          "$m": {
+            "$sid": {
+              ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",
+              ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
+              ".validate": "newData.val() === true"
+            }
+          }
+        },
+
         "moodIdx": {
           "$sid": {
             ".read": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid",

@@ -3,7 +3,9 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { MoodReplyBox } from './mood.jsx';
 
-function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail }) {
+function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail, onOpenSurvey }) {
+  const [openSurveys, setOpenSurveys] = useState([]);
+  useEffect(() => { callAPI('getMyOpenSurveys', { userId }).then(res => { if (res) setOpenSurveys(res); }); }, []);
   const [pastMoodComments, setPastMoodComments] = useState([]);
   useEffect(() => { callAPI('getMyMoodComments', { userId }).then(res => { if (res) setPastMoodComments(res.filter(m => m.date !== today)); }); }, []);
   const [myWritings, setMyWritings] = useState([]);
@@ -126,6 +128,16 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
           />
         </div>
       )}
+
+      {openSurveys.map(sv => (
+        <button key={sv.month} type="button" onClick={() => onOpenSurvey && onOpenSurvey(sv)} className="w-full text-left p-6 rounded-3xl shadow-md mb-6 bg-white border-2 border-indigo-300 hover:-translate-y-1 hover:shadow-xl transition-all flex items-center gap-4">
+          <span className="text-4xl">📋</span>
+          <span className="flex-1">
+            <span className="block text-xl font-bold">{Number(sv.month.split('-')[1])}월 {sv.title || '학급살이 되돌아보기'}</span>
+            <span className="block text-sm font-bold text-indigo-500">이번 달을 돌아보는 설문이 열렸어! 눌러서 시작해 줘 →</span>
+          </span>
+        </button>
+      ))}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <button
