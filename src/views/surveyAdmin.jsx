@@ -132,7 +132,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                 <div className="space-y-2">
                   {(sv.self || []).map((q, i) => {
                     const a = avg(Object.values(res).map((r) => Number((r.self || [])[i]) || 0));
-                    return <div key={i} className="flex items-center gap-2 text-sm"><span className="w-64 truncate text-gray-600" title={q}>{i + 1}. {q}</span><Bar value={a} max={5} cls={a < 3 ? 'bg-red-300' : 'bg-indigo-400'} /><span className="w-8 text-right font-bold">{fmt(a)}</span></div>;
+                    return <div key={i} className="flex items-center gap-2 text-sm"><span className="w-32 sm:w-64 truncate text-gray-600" title={q}>{i + 1}. {q}</span><Bar value={a} max={5} cls={a < 3 ? 'bg-red-300' : 'bg-indigo-400'} /><span className="w-8 text-right font-bold">{fmt(a)}</span></div>;
                   })}
                 </div>
               </div>
@@ -167,7 +167,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm bg-white rounded-2xl border border-gray-200">
                       <thead><tr className="bg-gray-50 text-gray-500">
-                        <th className="p-2 text-left">달</th><th className="p-2">자기평가</th>
+                        <th className="p-2 text-left sticky left-0 bg-gray-50">달</th><th className="p-2">자기평가</th>
                         {pickItems.map((it) => <th key={it.id} className="p-2"><span className={`text-xs px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.id.replace('q', '').replace('_', '-')}</span></th>)}
                       </tr></thead>
                       <tbody>
@@ -175,7 +175,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                           const mine = (allRes[m] || {})[sid];
                           return (
                             <tr key={m} className={`border-t ${m === month ? 'bg-indigo-50' : ''}`}>
-                              <td className="p-2 font-bold">{monthLabel(m)}</td>
+                              <td className={`p-2 font-bold sticky left-0 ${m === month ? 'bg-indigo-50' : 'bg-white'}`}>{monthLabel(m)}</td>
                               <td className="p-2 text-center">{mine ? fmt(avg(mine.self || [])) : <span className="text-gray-300">미응답</span>}</td>
                               {pickItems.map((it) => { const n = counts(m, it.id)[sid] || 0; return <td key={it.id} className={`p-2 text-center font-bold ${n && it.tone === 'hard' ? 'text-red-600' : n && it.tone === 'care' ? 'text-amber-600' : ''}`}>{n || '·'}</td>; })}
                             </tr>
@@ -188,8 +188,8 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                   <div className="p-5 rounded-2xl bg-gray-50 border border-gray-200">
                     <h4 className="font-bold mb-3">🙋 자기평가 문항별 변화</h4>
                     <div className="overflow-x-auto"><table className="text-sm">
-                      <thead><tr><th className="p-1 text-left">문항</th>{months.map((m) => <th key={m} className="p-1 px-2">{monthLabel(m)}</th>)}</tr></thead>
-                      <tbody>{(sv.self || []).map((q, i) => <tr key={i} className="border-t border-gray-200"><td className="p-1 text-gray-600 max-w-xs truncate" title={q}>{i + 1}. {q}</td>{months.map((m) => { const v = (((allRes[m] || {})[sid] || {}).self || [])[i]; return <td key={m} className={`p-1 text-center font-bold ${v && v <= 2 ? 'text-red-500' : ''}`}>{v || '·'}</td>; })}</tr>)}</tbody>
+                      <thead><tr><th className="p-1 text-left sticky left-0 bg-gray-50">문항</th>{months.map((m) => <th key={m} className="p-1 px-2">{monthLabel(m)}</th>)}</tr></thead>
+                      <tbody>{(sv.self || []).map((q, i) => <tr key={i} className="border-t border-gray-200"><td className="p-1 text-gray-600 max-w-[10rem] sm:max-w-xs truncate sticky left-0 bg-gray-50" title={q}>{i + 1}. {q}</td>{months.map((m) => { const v = (((allRes[m] || {})[sid] || {}).self || [])[i]; return <td key={m} className={`p-1 text-center font-bold ${v && v <= 2 ? 'text-red-500' : ''}`}>{v || '·'}</td>; })}</tr>)}</tbody>
                     </table></div>
                   </div>
                   <div className="p-5 rounded-2xl bg-white border border-gray-200">

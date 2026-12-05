@@ -86,10 +86,10 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
   return (
     <div className="animate-fade-in-up max-w-5xl mx-auto">
       <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기 <span className="text-xs font-normal text-gray-400 ml-1">(쓰던 글은 저장돼)</span></button>
-      <div className={`p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
+      <div className={`p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
         <div className="flex items-center gap-3 mb-4 flex-wrap">
           <div className={`p-3 rounded-xl text-3xl ${th.bgLight}`}>{writingInfo.icon}</div>
-          <h2 className="text-3xl font-bold">{writingInfo.title}</h2>
+          <h2 className="text-2xl sm:text-3xl font-bold">{writingInfo.title}</h2>
           {stepInfo && <span className={`ml-auto text-sm font-bold px-3 py-1 rounded-full ${stepInfo[2]}`}>{stepInfo[1]}</span>}
         </div>
 

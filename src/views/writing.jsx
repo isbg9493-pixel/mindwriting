@@ -84,7 +84,7 @@ function WritingDetailView({ writing, th, onBack, callAPI }) {
   return (
     <div className="animate-fade-in-up max-w-4xl mx-auto">
       <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기</button>
-      <div className={`p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
+      <div className={`p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
         <div className="flex items-center gap-3 mb-2">
           <div className={`p-3 rounded-xl text-3xl ${th.bgLight}`}>{typeInfo.icon}</div>
           <div>

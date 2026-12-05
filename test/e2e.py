@@ -7,7 +7,7 @@ from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, 'test', 'site')
-SHOTS = os.path.join(ROOT, 'test', 'shots'); os.makedirs(SHOTS, exist_ok=True)
+SHOTS = os.path.join(ROOT, 'test', 'shots' + ('-phone' if os.environ.get('PHONE') else '')); os.makedirs(SHOTS, exist_ok=True)
 PORT = 8790
 http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
 threading.Thread(target=lambda: http.server.ThreadingHTTPServer(('127.0.0.1', PORT), functools.partial(http.server.SimpleHTTPRequestHandler, directory=SITE)).serve_forever(), daemon=True).start()
@@ -94,7 +94,9 @@ def gas(body):
 
 ERR = []
 async def page_for(br, name, mobile=False):
-    ctx = await br.new_context(viewport={'width': 1024, 'height': 1366} if mobile else {'width': 1366, 'height': 900})
+    phone = os.environ.get('PHONE')   # PHONE=1 이면 모든 화면을 스마트폰 크기로 (화면 점검용)
+    vp = {'width': 390, 'height': 844} if phone else ({'width': 1024, 'height': 1366} if mobile else {'width': 1366, 'height': 900})
+    ctx = await br.new_context(viewport=vp, device_scale_factor=2 if phone else 1, is_mobile=bool(phone), has_touch=bool(phone))
     await ctx.expose_binding('__db', db)
     async def route(r):
         u = r.request.url

@@ -21,6 +21,7 @@ function App() {
   const [theme, setTheme] = useState('mint');
   const [view, setView] = useState('boot');
   const [viewYear, setViewYearState] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [alertText, setAlertText] = useState('');
   const [alertClickHandler, setAlertClickHandler] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -54,10 +55,16 @@ function App() {
   const th = THEMES[theme] || THEMES['mint'];
 
   // 🆕 onClick을 함께 넘기면 토스트를 눌렀을 때 그 동작이 실행돼요
-  const alertMsg = (msg, onClick) => {
+  /* 토스트. important면 4초 동안 다른 토스트가 덮어쓰지 못한다 (예: 설문 제출 직후 메뉴의 댓글 알림이 덮는 문제) */
+  const toastLock = useRef(0);
+  const toastTimer = useRef(0);
+  const alertMsg = (msg, onClick, important) => {
+    if (!important && Date.now() < toastLock.current) return;
+    if (important) toastLock.current = Date.now() + 4000;
     setAlertText(msg);
     setAlertClickHandler(() => onClick || null);
-    setTimeout(() => { setAlertText(''); setAlertClickHandler(null); }, 5000);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => { setAlertText(''); setAlertClickHandler(null); }, 5000);
   };
 
   const handleAlertClick = () => {
@@ -222,44 +229,68 @@ function App() {
 
   return (
     <div className={`min-h-screen transition-colors duration-500 ${th.bg} ${th.text} pb-20 relative`}>
-      <header className="relative z-50 p-4 flex justify-between items-center max-w-5xl mx-auto bg-white/70 backdrop-blur-md rounded-b-3xl shadow-sm border-b border-gray-200 mb-6">
-        <div className="flex items-center gap-2">
-          <span className="text-2xl">🌱</span>
-          <h1 className="text-2xl font-bold tracking-tight">마음 쑥쑥 글쓰기</h1>
-          {currentUser && currentUser.role === 'teacher' && viewYear && <span className="text-xs font-bold bg-white border border-gray-200 text-gray-500 px-2 py-1 rounded-full">{viewYear}학년도</span>}
+      {/* 머리줄: 넓은 화면은 원본 그대로, 폰(sm 미만)에서는 제목을 줄이고 테마·로그아웃을 ☰ 메뉴로 */}
+      <header className="relative z-50 px-3 py-3 sm:p-4 flex justify-between items-center gap-2 max-w-5xl mx-auto bg-white/70 backdrop-blur-md rounded-b-3xl shadow-sm border-b border-gray-200 mb-4 sm:mb-6">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span className="text-xl sm:text-2xl">🌱</span>
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight whitespace-nowrap">마음 쑥쑥 글쓰기</h1>
+          {currentUser && currentUser.role === 'teacher' && viewYear && <span className="hidden sm:inline text-xs font-bold bg-white border border-gray-200 text-gray-500 px-2 py-1 rounded-full whitespace-nowrap">{viewYear}학년도</span>}
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex gap-2 bg-white p-2 rounded-full shadow-md border border-gray-200">
+        <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+          <div className="hidden sm:flex gap-2 bg-white p-2 rounded-full shadow-md border border-gray-200">
             {Object.keys(THEMES).map(t => (
-              <button key={t} type="button" onClick={() => setTheme(t)} className={`w-8 h-8 rounded-full border-2 ${theme === t ? 'border-gray-800 scale-110 shadow-inner' : 'border-transparent'} ${THEMES[t].btn} transition-all cursor-pointer hover:scale-110`} />
+              <button key={t} type="button" aria-label={t + ' 테마'} onClick={() => setTheme(t)} className={`w-8 h-8 rounded-full border-2 ${theme === t ? 'border-gray-800 scale-110 shadow-inner' : 'border-transparent'} ${THEMES[t].btn} transition-all cursor-pointer hover:scale-110`} />
             ))}
           </div>
           {currentUser && <NotificationBell items={visibleNotis} th={th} onDelete={(k) => deleteNotis([k])} onClear={deleteNotis} />}
           {currentUser && (
-            <button type="button" onClick={logout} className="flex items-center gap-1.5 text-sm font-bold bg-white px-5 py-2.5 rounded-xl shadow-md border border-gray-200 hover:bg-gray-100 transition-all text-gray-800">
+            <button type="button" onClick={logout} className="hidden sm:flex items-center gap-1.5 text-sm font-bold bg-white px-5 py-2.5 rounded-xl shadow-md border border-gray-200 hover:bg-gray-100 transition-all text-gray-800 whitespace-nowrap">
               🏃 로그아웃
             </button>
           )}
+          <div className="relative sm:hidden">
+            <button type="button" aria-label="메뉴" onClick={() => setMenuOpen(!menuOpen)} className="w-10 h-10 rounded-full bg-white shadow-md border border-gray-200 flex items-center justify-center text-lg font-bold">☰</button>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-[9998]" onClick={() => setMenuOpen(false)}></div>
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-2xl border border-gray-200 z-[9999] p-3 space-y-3 animate-fade-in-up">
+                  {currentUser && currentUser.role === 'teacher' && viewYear && <p className="text-xs font-bold text-gray-500">📚 {viewYear}학년도</p>}
+                  <div>
+                    <p className="text-xs font-bold text-gray-400 mb-2">화면 색</p>
+                    <div className="flex gap-2">
+                      {Object.keys(THEMES).map(t => (
+                        <button key={t} type="button" aria-label={t + ' 테마'} onClick={() => { setTheme(t); setMenuOpen(false); }} className={`w-9 h-9 rounded-full border-2 ${theme === t ? 'border-gray-800' : 'border-transparent'} ${THEMES[t].btn}`} />
+                      ))}
+                    </div>
+                  </div>
+                  {currentUser && <button type="button" onClick={() => { setMenuOpen(false); logout(); }} className="w-full text-left text-sm font-bold px-3 py-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-800">🏃 로그아웃</button>}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
       {alertText && (
         <div
           onClick={alertClickHandler ? handleAlertClick : undefined}
-          className={`fixed top-24 left-1/2 transform -translate-x-1/2 z-[999999] bg-gray-900 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-2 animate-fade-in text-center break-words max-w-[90%] ${alertClickHandler ? 'cursor-pointer hover:bg-gray-800' : ''}`}
+          className={`fixed z-[999999] bg-gray-900 text-white shadow-2xl flex items-center gap-2 animate-fade-in break-words
+            left-3 right-3 bottom-4 px-4 py-3 rounded-2xl text-sm text-left
+            sm:left-1/2 sm:right-auto sm:bottom-auto sm:top-24 sm:-translate-x-1/2 sm:px-6 sm:rounded-full sm:text-base sm:text-center sm:max-w-[90%] sm:w-max
+            ${alertClickHandler ? 'cursor-pointer hover:bg-gray-800' : ''}`}
         >
-          🚨 {alertText}
-          {alertClickHandler && <span className="font-bold underline whitespace-nowrap ml-1">보러가기 →</span>}
+          <span className="flex-1 sm:flex-none">🚨 {alertText}</span>
+          {alertClickHandler && <span className="font-bold underline whitespace-nowrap ml-1 flex-shrink-0">보러가기 →</span>}
         </div>
       )}
       
       {isLoading && (
-        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-[999999] bg-white text-indigo-600 font-bold px-6 py-2 rounded-full shadow-lg border border-indigo-100 flex items-center gap-2 animate-bounce">
+        <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-[999999] bg-white text-indigo-600 font-bold px-6 py-2 rounded-full shadow-lg border border-indigo-100 flex items-center gap-2 animate-bounce whitespace-nowrap text-sm sm:text-base">
           ⏳ 잠시만 기다려주세요...
         </div>
       )}
 
-      <main className="max-w-5xl mx-auto p-4 relative z-10">
+      <main className="max-w-5xl mx-auto px-3 py-2 sm:p-4 relative z-10">
         {view === 'boot' && <div className="max-w-md mx-auto mt-16 text-center text-gray-400 font-bold animate-pulse">불러오는 중... 🌱</div>}
         {view === 'noconfig' && <div className="max-w-md mx-auto mt-16 p-8 bg-white rounded-3xl shadow-xl text-center"><p className="text-xl font-bold mb-2">설정이 필요해요</p><p className="text-gray-500">config.js에 Firebase와 GAS 주소를 넣어 주세요. (README 참고)</p></div>}
         {view === 'login' && <LoginView onAuth={handleAuth} th={th} />}
@@ -291,7 +322,7 @@ function App() {
         )}
         {view === 'writing' && <WritingArea type={selectedWritingType} userId={currentUser.id} today={today} teacherSettings={teacherSettings} callAPI={callAPI} onComplete={async (data) => { const res = await callAPI('saveWriting', data); if (res) { goStudentMenu(); alertMsg("멋진 글을 제출했어! 내일 또 만나자!"); } }} onBack={goStudentMenu} th={th} />}
         {view === 'viewWriting' && <WritingDetailView writing={viewingWriting} th={th} onBack={goStudentMenu} callAPI={callAPI} />}
-        {view === 'survey' && openSurvey && <SurveyForm key={openSurvey.month} userId={currentUser.id} survey={openSurvey} callAPI={callAPI} th={th} onBack={goStudentMenu} onDone={() => { goStudentMenu(); setTimeout(() => alertMsg('설문을 냈어! 솔직하게 답해 줘서 고마워.'), 1500); }} />}
+        {view === 'survey' && openSurvey && <SurveyForm key={openSurvey.month} userId={currentUser.id} survey={openSurvey} callAPI={callAPI} th={th} onBack={goStudentMenu} onDone={() => { alertMsg('설문을 냈어! 솔직하게 답해 줘서 고마워.', null, true); goStudentMenu(); }} />}
         {view === 'moodDetail' && <MoodDetailView key={moodDetailDate} userId={currentUser.id} date={moodDetailDate} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
         {view === 'myWritingsBrowse' && <StudentWritingsBrowse userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} />}
         {view === 'vocab' && <VocabStudy userId={currentUser.id} today={today} callAPI={callAPI} th={th} onBack={goStudentMenu} mandatory={forcedStep} onContinue={handleVocabDone} />}

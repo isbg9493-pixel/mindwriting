@@ -87,7 +87,7 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
   return (
     <div className="animate-fade-in-up max-w-3xl mx-auto">
       <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline">← 메뉴로 (쓰던 건 저장돼)</button>
-      <div className="p-6 md:p-8 rounded-3xl shadow-xl bg-white border-t-8 border-indigo-300">
+      <div className="p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl bg-white border-t-8 border-indigo-300">
         <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
           <h2 className="text-2xl font-bold">📋 {monthLabel(survey.month)} {survey.title || '학급살이 되돌아보기'}</h2>
           <span className="text-sm font-bold text-gray-400">{step + 1} / {total}</span>

@@ -555,7 +555,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
     <div className="animate-fade-in">
       <div className="flex flex-col lg:flex-row lg:justify-between lg:items-start mb-6 gap-4">
         <div className="flex flex-col gap-2">
-          <h2 className="text-3xl font-bold text-gray-800">👩‍🏫 선생님 대시보드</h2>
+          <h2 className="text-2xl sm:text-3xl font-bold text-gray-800">👩‍🏫 선생님 대시보드</h2>
           {yearList.length > 0 && (
             <label className="flex items-center gap-2 text-sm font-bold text-gray-500">📚 학년도
               <select value={viewYear || ''} onChange={e => onChangeYear(e.target.value)} className="p-2 rounded-lg border-2 border-gray-200 font-bold text-gray-700 focus:outline-none bg-white">
@@ -568,15 +568,15 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         <DateSelector selectedDate={selectedDate} onSelectDate={setSelectedDate} writingDates={writingDates} th={th} />
       </div>
       
-      <div className="flex gap-2 mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto">
-        <button onClick={()=>setActiveTab('moods')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>감정 카테고리</button>
-        <button onClick={()=>setActiveTab('writings')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>글 모아보기 (스플릿 뷰)</button>
-        <button onClick={()=>setActiveTab('vocabReading')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해 현황</button>
-        <button onClick={()=>setActiveTab('survey')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
-        <button onClick={()=>setActiveTab('settings')} className={`px-4 py-2 font-bold rounded-t-xl transition-colors ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
+      <div className="flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
+        <button onClick={()=>setActiveTab('moods')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>감정 카테고리</button>
+        <button onClick={()=>setActiveTab('writings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>글 모아보기 (스플릿 뷰)</button>
+        <button onClick={()=>setActiveTab('vocabReading')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해 현황</button>
+        <button onClick={()=>setActiveTab('survey')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
+        <button onClick={()=>setActiveTab('settings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
       </div>
 
-      <div className={`p-6 rounded-3xl shadow-lg bg-white`}>
+      <div className={`p-3 sm:p-6 rounded-3xl shadow-lg bg-white`}>
         
         {activeTab === 'moods' && (
           <div className="animate-fade-in">
@@ -810,7 +810,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
             <div className="flex flex-col lg:flex-row gap-6">
               
-              <div className="w-full lg:w-1/3 bg-gray-50 border border-gray-200 rounded-2xl p-4 flex flex-col h-[800px]">
+              <div className={`w-full lg:w-1/3 bg-gray-50 border border-gray-200 rounded-2xl p-4 flex-col h-[70vh] lg:h-[800px] ${selectedStudentId ? 'hidden lg:flex' : 'flex'}`}>
                 <div className="mb-4 flex-shrink-0">
                   <div className="flex justify-between items-center mb-3 p-4 bg-white rounded-xl shadow-sm border border-gray-100">
                     <span className="font-bold text-gray-700">{typeFilter ? `${WRITING_TYPES[typeFilter]?.title} 제출 현황` : (rangeMode ? '기간 내 전체 제출 현황' : '오늘의 전체 제출 현황')}</span>
@@ -857,7 +857,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                 </div>
               </div>
 
-              <div className="w-full lg:w-2/3 bg-white border border-gray-200 rounded-2xl shadow-sm h-[800px] flex flex-col overflow-hidden relative">
+              <div className={`w-full lg:w-2/3 bg-white border border-gray-200 rounded-2xl shadow-sm h-[75vh] lg:h-[800px] flex-col overflow-hidden relative ${selectedStudentId ? 'flex' : 'hidden lg:flex'}`}>
                 {!selectedStudentId ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 space-y-4 bg-white z-10">
                     <span className="text-6xl animate-bounce">👈</span>
@@ -875,7 +875,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                     if (studentWritings.length === 0) {
                       return (
                         <div className="flex-1 flex flex-col items-center justify-center text-gray-400 bg-white">
-                          <span className="text-5xl mb-4 grayscale">📝</span>
+                          <button type="button" onClick={() => setSelectedStudentId(null)} className="lg:hidden text-sm font-bold text-gray-500 mb-4">← 학생 명단</button>
+                              <span className="text-5xl mb-4 grayscale">📝</span>
                           <p className="font-bold text-lg text-gray-500">{selectedStudent?.name || '학생'}은(는) {rangeMode ? '이 기간에' : '아직'} 글을 제출하지 않았습니다.</p>
                         </div>
                       );
@@ -883,7 +884,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
                     return (
                       <>
-                        <div className="border-b border-gray-200 p-6 bg-white z-20 flex-shrink-0 shadow-sm relative">
+                        <div className="border-b border-gray-200 p-4 sm:p-6 bg-white z-20 flex-shrink-0 shadow-sm relative">
+                              <button type="button" onClick={() => setSelectedStudentId(null)} className="lg:hidden text-sm font-bold text-gray-500 mb-2">← 학생 명단</button>
                           <h4 className="text-2xl font-black flex items-center gap-3 text-gray-800">
                             <span className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-lg">{selectedStudent?.name ? selectedStudent.name[0] : '익'}</span>
                             {selectedStudent?.name || '이름없음'} 학생의 글 모음
@@ -891,12 +893,12 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                           <p className="text-sm text-gray-500 mt-2 font-bold ml-14">{rangeMode ? `${rangeStart} ~ ${rangeEnd} 동안 ` : ''}총 {studentWritings.length}편의 글을 작성했습니다.</p>
                         </div>
 
-                        <div className="p-6 flex-1 overflow-y-auto custom-scrollbar bg-gray-50 space-y-8">
+                        <div className="p-3 sm:p-6 flex-1 overflow-y-auto custom-scrollbar bg-gray-50 space-y-6 sm:space-y-8">
                           {studentWritings.map((w, idx) => {
                             const typeInfo = WRITING_TYPES[w?.type] || { icon: '📝', title: '기본 글쓰기' };
                             const hasComment = w?.teacherComment && w.teacherComment.trim().length > 0;
                             return (
-                              <div key={w?.id || idx} id={'w-' + w?.id} className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm flex flex-col gap-5 hover:shadow-md transition-shadow">
+                              <div key={w?.id || idx} id={'w-' + w?.id} className="bg-white rounded-3xl p-4 sm:p-6 border border-gray-200 shadow-sm flex flex-col gap-5 hover:shadow-md transition-shadow">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className={`text-sm font-bold text-white px-4 py-2 rounded-full ${th.primary} shadow-sm`}>{typeInfo.icon} {typeInfo.title}</span>
                                   {rangeMode && <span className="text-xs font-bold bg-gray-100 text-gray-500 px-3 py-1 rounded-full">{w?.date}</span>}

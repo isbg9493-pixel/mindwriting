@@ -95,6 +95,8 @@ GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `m
 
 ## 7. 디자인
 지금은 원본 디자인(Tailwind, Pretendard, 테마 3색 pink/mint/blue) 그대로. 디자인 키트 적용은 이식 안정화 뒤에.
+- **스마트폰 대응(2026-12)**: 기준 폭 390px. 머리글 아이콘은 폰에서 ☰ 메뉴로, 선생님 탭은 가로 스크롤, 글 보기는 폰에서 목록↔상세 한 화면씩(← 학생 명단), 표는 첫 열 고정, 토스트는 폰에서 아래 막대. 점검: `PHONE=1 python3 test/e2e.py` (사진 `test/shots-phone/`).
+- 토스트 `alertMsg(msg, onClick, important)`: important면 4초 동안 다른 토스트가 못 덮음.
 
 ## 8. 엣지케이스 점검표
 - [ ] 새로고침해도 로그인 유지 (Firebase 세션)

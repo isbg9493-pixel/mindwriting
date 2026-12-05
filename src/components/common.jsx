@@ -26,7 +26,7 @@ function NotificationBell({ items, th, onDelete, onClear }) {
       {open && (
         <>
           <div className="fixed inset-0 z-[9998]" onClick={() => setOpen(false)}></div>
-          <div className="absolute right-0 mt-2 w-80 max-h-[28rem] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-gray-200 z-[9999] animate-fade-in-up">
+          <div className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 max-h-[70vh] sm:max-h-[28rem] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-gray-200 z-[9999] animate-fade-in-up">
             <div className="p-4 border-b border-gray-100 font-bold text-gray-700 sticky top-0 bg-white z-10 flex justify-between items-center">
               <span>🔔 알림 내역 {items.length > 0 && <span className="text-gray-400 font-normal">({items.length})</span>}</span>
               {items.length > 0 && onClear && <button type="button" onClick={() => { if (confirm('알림을 모두 지울까요?')) onClear(items.map(i => i.key)); }} className="text-xs font-bold text-gray-400 hover:text-red-500">모두 지우기</button>}
