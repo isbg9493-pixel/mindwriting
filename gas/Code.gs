@@ -134,6 +134,7 @@ function doPost(e) {
       case 'changePassword': needTeacher_(w); result.data = changePassword(p); break;
       case 'resetStudentPassword': needTeacher_(w); result.data = resetStudentPassword(p); break;
       case 'deleteStudentAccount': needTeacher_(w); result.data = deleteStudentAccount(p); break;
+      case 'purgeYear': needTeacher_(w); result.data = purgeYear_(p); break;
       case 'generateFeedback': result.data = generateFeedback(p.type, p.title, p.text, gradeOf_(w.role === 'teacher' ? String(p.year || currentYear_()) : w.y)); break;
       case 'ensureDaily': result.data = ensureDaily_(w.role === 'teacher' ? String(p.year) : w.y, p.date, p.kind, p.lv); break;
       case 'getDailyFull': needTeacher_(w); result.data = ensureDailyFull_(String(p.year), p.date, p.kind, p.lv); break;
@@ -260,6 +261,19 @@ function resetStudentPassword(p) {
   db_('patch', 'private/users/' + y + '/' + sid, { pw: hashPassword('1234', s), salt: s, mustChangePassword: true });
   db_('patch', 'years/' + y + '/students/' + sid, { mustChange: true });
   return { success: true, userId: sid };
+}
+/** 🗑️ 지난 학년도 기록 모두 지우기 (선생님이 내보내기 뒤에) — 학생이 로그인 중인 학년도는 지우지 않는다.
+ * 지우는 것: years/{y} 전체(글·감정·설문·담벼락·퀴즈…), private/users/{y}(아이디·비밀번호), private/daily/{y}(정답), meta/years/{y}
+ * 공용(shared/: 주제 뱅크·보관함·설문 문항)은 남긴다. */
+function purgeYear_(p) {
+  const y = String(p.year || '');
+  if (!/^20[0-9]{2}$/.test(y)) throw new Error('지울 학년도가 이상해요.');
+  if (y === currentYear_()) throw new Error('학생이 로그인 중인 학년도는 지울 수 없어요. 먼저 다른 학년도를 학생 로그인 학년도로 지정해 주세요.');
+  db_('delete', 'years/' + y);
+  db_('delete', 'private/users/' + y);
+  db_('delete', 'private/daily/' + y);
+  db_('delete', 'meta/years/' + y);
+  return { success: true, year: y };
 }
 function deleteStudentAccount(p) {
   const y = String(p.year), sid = String(p.userId || '');

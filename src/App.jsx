@@ -19,6 +19,11 @@ import { initMkl, award, stopMkl } from './lib/mkl.js';
 import { MklChip } from './components/mklLink.jsx';
 import { CONFIG_OK, login as fbLogin, logout as fbLogout, watchAuth, whoAmI, fbGet } from './lib/firebase.js';
 
+/* ⏰ 자동 로그아웃 기준 — 시험할 때는 window.__msIdleMs 로 짧게 */
+const idleLimit = (role) => (typeof window !== 'undefined' && window.__msIdleMs) || (role === 'teacher' ? 60 : 20) * 60000;
+const markActive = (t) => { try { localStorage.setItem('ms_last_act', String(t)); } catch (e) {} };
+const lastActive = () => { try { return Number(localStorage.getItem('ms_last_act')) || 0; } catch (e) { return 0; } };
+
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [theme, setTheme] = useState('mint');
@@ -170,6 +175,13 @@ function App() {
       if (!u) { setView('login'); return; }
       try {
         const me = await whoAmI();
+        // 마지막으로 쓴 뒤 너무 오래 지났으면(기기를 그대로 두고 간 경우) 이어서 들어가지 않고 로그아웃
+        const la = lastActive();
+        if (la && Date.now() - la > idleLimit(me.role)) {
+          stopMkl(); await fbLogout(); clearSession(); setView('login');
+          alertMsg('⏰ 오래 쓰지 않아서 자동으로 로그아웃했어요. 다시 로그인해 주세요.', null, true);
+          return;
+        }
         setSession(me);
         if (me.role === 'teacher') { setCurrentUser({ id: 'teacher', role: 'teacher', name: '선생님' }); await enterTeacher(); return; }
         const prof = (await fbGet('years/' + me.y + '/students/' + me.sid)) || {};
@@ -226,6 +238,36 @@ function App() {
   };
 
   const logout = async () => { stopMkl(); await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setHiddenNotis([]); setView('login'); };
+
+  /* ⏰ 오래 가만히 두면 자동 로그아웃 (공유 아이패드에 로그인이 남아 남이 내 글을 보는 일 막기)
+   * 학생 20분 · 선생님 60분. 1분 전에 안내. 화면이 꺼졌다 켜지거나 새로 열 때도 마지막 사용 시각(ms_last_act)으로 확인.
+   * 쓰던 글은 기기에 자동 저장(ms_draft_…)돼 있어서 다시 들어오면 이어 쓸 수 있다. */
+  const loggedIn = !!currentUser && !['login', 'boot', 'noconfig'].includes(view);
+  useEffect(() => {
+    if (!loggedIn) return;
+    const limit = idleLimit(currentUser.role);
+    let last = Date.now(), warned = false, saved = 0;
+    markActive(last);
+    const poke = () => {
+      last = Date.now(); warned = false;
+      if (last - saved > 30000) { saved = last; markActive(last); }
+    };
+    const tick = () => {
+      const idle = Date.now() - Math.max(last, lastActive());
+      if (idle >= limit) {
+        logout().then(() => alertMsg('⏰ 오래 쓰지 않아서 자동으로 로그아웃했어요. 쓰던 글은 이 기기에 남아 있어요.', null, true));
+      } else if (!warned && idle >= limit - Math.min(60000, limit / 4)) {
+        warned = true;
+        alertMsg('⏰ 곧 자동으로 로그아웃돼요. 계속 쓰려면 화면을 눌러 주세요.', null, true);
+      }
+    };
+    const evs = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'];
+    evs.forEach((e) => window.addEventListener(e, poke, { passive: true, capture: true }));
+    const onVis = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVis);
+    const t = setInterval(tick, Math.min(15000, limit / 6));
+    return () => { evs.forEach((e) => window.removeEventListener(e, poke, { capture: true })); document.removeEventListener('visibilitychange', onVis); clearInterval(t); };
+  }, [loggedIn, currentUser && currentUser.role]);
   const changeViewYear = (y) => { setViewYear(y); setViewYearState(String(y)); setNotifications([]); loadHidden(); };
 
   const goStudentMenu = async () => {

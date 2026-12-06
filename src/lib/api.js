@@ -99,6 +99,7 @@ const A = {
   changePassword: (p) => gas('changePassword', p, true),
   resetStudentPassword: (p) => gas('resetStudentPassword', Object.assign({ year: Y() }, p), true),
   deleteStudentAccount: (p) => gas('deleteStudentAccount', Object.assign({ year: Y() }, p), true),
+  purgeYear: (p) => gas('purgeYear', p, true),
 
   /* 감정 */
   async saveMood(p) {

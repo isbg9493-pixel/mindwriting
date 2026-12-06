@@ -75,6 +75,11 @@ def gas(body):
         if len(sids) > 1: raise Exception('이 체크보드 이름이 글쓰기 계정 여러 개와 연결돼 있어요. 선생님께 말씀드려요.')
         u = getp(f'private/users/{y}/{sids[0]}')
         return {'token': tok({'uid': f's_{y}_{sids[0]}', 'role': 'student', 'y': y, 'sid': sids[0]}), 'user': {'id': sids[0], 'role': 'student', 'name': u['name'], 'mustChangePassword': u.get('mustChangePassword', False)}}
+    if a == 'purgeYear':
+        yy = p['year']
+        if yy == y: raise Exception('학생이 로그인 중인 학년도는 지울 수 없어요.')
+        setp(f'years/{yy}', None); setp(f'private/users/{yy}', None); setp(f'private/daily/{yy}', None); setp(f'meta/years/{yy}', None)
+        return {'success': True, 'year': yy}
     if a in ('ensureDaily', 'getDailyFull'):
         yy = who.get('y') or p['year']; lv = p.get('lv') or 'mid'
         if p['kind'] == 'vocab':
@@ -131,7 +136,8 @@ async def page_for(br, name, mobile=False):
     await ctx.route('**/*', route)
     pg = await ctx.new_page()
     pg.on('pageerror', lambda e: ERR.append(f'[{name}] {e}'))
-    pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
+    auto = lambda d: asyncio.ensure_future(d.accept())   # 확인 창은 '예'로 (시험이 따로 답하려면 pg.auto_dialog 를 떼어 낸다)
+    pg.on('dialog', auto); pg.auto_dialog = auto
     return pg
 
 async def main():

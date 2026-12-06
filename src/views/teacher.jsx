@@ -2,7 +2,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { DateSelector } from '../components/common.jsx';
-import { loadMeta, saveMeta } from '../lib/api.js';
+import { loadMeta, saveMeta, runAction } from '../lib/api.js';
+import { buildYearZip, downloadBlob } from '../lib/yearExport.js';
 import { focusEl } from '../lib/focus.js';
 import { TopicMaker } from './topicMaker.jsx';
 import { SurveyAdmin } from './surveyAdmin.jsx';
@@ -16,6 +17,7 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
   const now = new Date();
   const [newYear, setNewYear] = useState(String(now.getMonth() >= 10 ? now.getFullYear() + 1 : now.getFullYear()));
   const [busy, setBusy] = useState(false);
+  const [exported, setExported] = useState({});   // 이번에 내보낸 학년도 (지우기 전 확인용)
   useEffect(() => { loadMeta().then(setMeta); }, []);
   if (!meta) return <p className="text-gray-400 font-bold mb-8">불러오는 중...</p>;
   const years = Object.keys(meta.years || {}).sort().reverse();
@@ -30,6 +32,34 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
     await saveMeta(next); setMeta(next); setBusy(false);
     if (!viewYear) onChangeYear(y);
     alertMsg(y + '학년도를 만들었어요.' + (next.currentYear === y ? '' : ' 학생들이 쓰게 하려면 "학생 로그인 학년도로 지정"을 눌러주세요.'));
+  };
+  // 📦 학년도 기록 내보내기(ZIP) — 학생별 HTML + 목록 + 선생님용 전체 백업
+  const exportYear = async (y) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await buildYearZip(y);
+      downloadBlob(r.blob, r.fileName);
+      setExported((e) => ({ ...e, [y]: true }));
+      alertMsg(`📦 ${y}학년도 기록을 내려받았어요. (학생 ${r.students}명 · 글 ${r.writings}편 · 감정 기록 ${r.moods}번)`, null, true);
+    } catch (e) { alertMsg('내보내지 못했어요: ' + e.message, null, true); }
+    setBusy(false);
+  };
+  // 🗑️ 지난 학년도 지우기 — 내보내기 확인 + 글자 그대로 입력해야 지운다(되살릴 수 없음)
+  const purgeYear = async (y) => {
+    if (busy) return;
+    if (!exported[y] && !confirm(y + '학년도 기록을 지금 아직 내보내지 않았어요.\n지우면 되살릴 수 없어요. 먼저 [📦 내보내기]를 하는 게 좋아요.\n\n그래도 계속할까요?')) return;
+    const typed = prompt('정말 지우려면 "' + y + ' 지우기"라고 그대로 써 주세요.\n\n지워지는 것: 이 학년도의 학생 계정·글·감정·설문·담벼락·어휘·독해 기록 전부\n남는 것: 글똥누기 주제 뱅크·보관함, 다른 학년도');
+    if (typed == null) return;
+    if (typed.trim() !== y + ' 지우기') return alertMsg('글자가 달라서 지우지 않았어요.', null, true);
+    setBusy(true);
+    try {
+      await runAction('purgeYear', { year: y });
+      const m = await loadMeta(); setMeta({ ...m });
+      if (viewYear === y && m.currentYear) onChangeYear(m.currentYear);
+      alertMsg('🗑️ ' + y + '학년도 기록을 모두 지웠어요.', null, true);
+    } catch (e) { alertMsg('지우지 못했어요: ' + e.message + (/알 수 없는 액션|unknown/i.test(e.message) ? '\n(GAS를 새 버전으로 배포했는지 확인해 주세요)' : ''), null, true); }
+    setBusy(false);
   };
   const makeCurrent = async (y) => {
     if (!confirm(y + '학년도를 학생 로그인 학년도로 바꿀까요?\n\n학생들은 이제 ' + y + '학년도에 새로 가입·로그인하게 되고, 이전 학년도 기록은 선생님만 볼 수 있어요.')) return;
@@ -52,6 +82,8 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
             <div className="flex gap-3">
               {viewYear !== y && <button type="button" onClick={() => onChangeYear(y)} className="text-xs font-bold text-gray-500 hover:underline">이 학년도 보기</button>}
               {meta.currentYear !== y && <button type="button" onClick={() => makeCurrent(y)} className="text-xs font-bold text-emerald-600 hover:underline">학생 로그인 학년도로 지정</button>}
+              <button type="button" disabled={busy} onClick={() => exportYear(y)} className="text-xs font-bold text-sky-600 hover:underline">📦 내보내기</button>
+              {meta.currentYear !== y && <button type="button" disabled={busy} onClick={() => purgeYear(y)} className="text-xs font-bold text-red-500 hover:underline">🗑️ 지우기</button>}
             </div>
           </div>
         ))}
@@ -62,6 +94,7 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
         <button type="button" disabled={busy} onClick={createYear} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">➕ 새 학년도 만들기</button>
       </div>
       <p className="text-xs text-gray-500">학년도마다 학생 명단·감정·글·어휘·독해가 따로 쌓여요. 주제 뱅크는 모든 학년도가 함께 써요.</p>
+      <p className="text-xs text-gray-500">🔒 학년이 끝나면 <b>📦 내보내기</b>(학생별 글·감정 기록 파일 + 선생님용 전체 백업)를 받아 두고, 정한 보관 기간이 지나면 <b>🗑️ 지우기</b>로 서버에서 없애 주세요. 학생이 로그인 중인 학년도는 지울 수 없어요.</p>
     </div>
   );
 }

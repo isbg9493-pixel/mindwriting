@@ -113,6 +113,14 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 - **개인정보**: 체크보드로 가는 건 적립 줄(활동 이름·숫자)뿐. 감정·글·설문 내용은 절대 보내지 않는다.
 - 점검: `sh test/build-test.sh && python3 test/e2e_mkl.py` (가짜 체크보드 은행으로 연결·틀린 비번·적립·중복)
 
+## 4-8. 🔒 개인정보 지키기 (2026-12-06)
+- **자동 로그아웃**(`App.jsx`): 학생 20분·선생님 60분 아무 입력이 없으면 로그아웃(1분 전 안내). 마지막 사용 시각 `ms_last_act`(30초마다 저장) → 기기를 두고 갔다가 새로 열어도 기준을 넘었으면 로그아웃. 쓰던 글은 `ms_draft_…`에 남음. 시험용 `window.__msIdleMs`.
+- **학년도 내보내기·지우기**(선생님 설정 → 학년도 관리, `lib/yearExport.js`·`lib/zip.js`):
+  - 📦 내보내기 = ZIP(압축 없음, 직접 만든 zip): `목록.html` · `학생별/{이름 아이디}.html`(내 글·선생님 댓글·내 답글·감정 기록 — **설문은 넣지 않음**) · `선생님용_전체백업.json`(years/{y} 통째, 설문 포함 — 학생에게 주지 않음)
+  - 🗑️ 지우기 = GAS `purgeYear_`(선생님만): years/{y} · private/users/{y} · private/daily/{y} · meta/years/{y} 삭제. **학생 로그인 중인 학년도는 거절**, 화면은 이번에 내보내지 않았으면 한 번 더 묻고 `"2025 지우기"`를 그대로 써야 진행. shared/(주제 뱅크·보관함·설문 문항)는 남김.
+- 왜 글을 암호화하지 않나: 해시는 되돌릴 수 없어 글에 못 쓰고, 진짜 암호화는 모든 읽기를 GAS로 돌리거나(느림·한도) 비밀번호 초기화 때 글을 잃는 위험이 생김. 대신 규칙(자기 것만)·자동 로그아웃·보관 기간 뒤 삭제·선생님 계정 2단계 인증으로 지킨다.
+- 점검: `python3 test/e2e_privacy.py`
+
 ## 5. 학년도 규칙
 - 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.
 - 선생님은 대시보드 위 선택 상자로 아무 학년도나 본다(댓글도 가능). "선생님 설정 → 학년도 관리"에서 새 학년도 만들기 / 학생 로그인 학년도 지정.
@@ -123,6 +131,7 @@ npm install          # 처음 한 번
 ./build.sh           # src → docs/assets, index.html의 ?v= 버전 자동 갱신(아이패드 캐시 방지)
 sh test/build-test.sh && python3 test/e2e.py   # 가짜 Firebase·GAS로 전체 흐름 점검
 python3 test/e2e_mkl.py                         # 💰 MKL 연결·적립 점검
+python3 test/e2e_privacy.py                     # 🔒 자동 로그아웃·학년도 내보내기·지우기 점검
 ```
 GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `main`, 폴더 `/docs`).
 
