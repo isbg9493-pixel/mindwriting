@@ -127,4 +127,9 @@ const formatDateTime = (iso) => {
   return sameDay ? `오늘 ${hh}:${mm}` : `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
 };
 
+// 💰 MKL(학급 은행) — 활동 하나에 주는 MKL. 하루 상한은 체크보드 앱 상한 'writing'(기본 5)이 정한다
+export const MKL_REWARDS = { mood: 1, vocab: 1, reading: 1, writing: 2 };
+// 선생님 설정의 연결 코드 기본값(우리반 체크보드)
+export const MKL_HUB_DEFAULT = 'AIzaSyD5dz7lP6ms7ugJcKFAJkzSB1kgjJUqdpM.classcheck-a6747.asia-southeast1';
+
 export { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime };

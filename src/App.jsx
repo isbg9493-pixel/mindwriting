@@ -15,6 +15,8 @@ import { SurveyForm } from './views/survey.jsx';
 import { WallView } from './views/wall.jsx';
 import { runAction, setSession, clearSession, loadMeta, getViewYear, setViewYear, getMeta, notiKey } from './lib/api.js';
 import { focusEl } from './lib/focus.js';
+import { initMkl, award, stopMkl } from './lib/mkl.js';
+import { MklChip } from './components/mklLink.jsx';
 import { CONFIG_OK, login as fbLogin, logout as fbLogout, watchAuth, whoAmI, fbGet } from './lib/firebase.js';
 
 function App() {
@@ -78,7 +80,9 @@ function App() {
   const callAPI = async (action, payload) => {
     setIsLoading(true);
     try {
-      return await runAction(action, payload);
+      const res = await runAction(action, payload);
+      if (res) mklAfter(action, payload || {});
+      return res;
     } catch (e) {
       const errMsg = e.message ? e.message.toLowerCase() : "";
       if (errMsg.includes("ai_busy") || errMsg.includes("high demand") || errMsg.includes("quota exceeded") || errMsg.includes("429") || errMsg.includes("503") || errMsg.includes("rate limits")) {
@@ -92,6 +96,15 @@ function App() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // 💰 활동을 마치면 MKL 적립 (체크보드와 연결된 학생만, 실패해도 조용히)
+  const MKL_ACT = { saveMood: (p) => ['mood', p.date, '오늘 마음 기록'], submitVocabQuiz: (p) => ['vocab', p.date, '오늘의 어휘'], submitReadingQuiz: (p) => ['reading', p.date, '오늘의 독해'],
+    saveWriting: (p) => ['writing', p.date + '_' + p.type, ((WRITING_TYPES[p.type] && WRITING_TYPES[p.type].title) || '글') + ' 제출'] };
+  const mklAfter = (action, p) => {
+    if (!MKL_ACT[action]) return;
+    const [kind, key, why] = MKL_ACT[action](p);
+    award(kind, key, why).then((m) => { if (m) setTimeout(() => alertMsg(m), 1500); }).catch(() => {});
   };
 
   // 🆕 감정체크 등을 마친 뒤, 이미 알고 있는 어휘/독해 완료 여부로 다음 화면을 결정 (API 재호출 없음)
@@ -112,6 +125,7 @@ function App() {
   // 🆕 로그인 직후 필요한 데이터를 받아와서 화면을 결정 (강제 비번 변경을 마친 뒤에도 재사용)
   const proceedAfterLogin = async (uid) => {
     loadHidden();
+    whoAmI().then((me) => { if (me && me.role === 'student') initMkl({ y: me.y, sid: me.sid }); }).catch(() => {});
     // 기존엔 checkTodayStatus → getSettings → getVocabStatus → getReadingStatus로 최대 4번 왕복했는데,
     // 로그인 직후 필요한 데이터를 서버에서 한 번에 묶어서 받아옴 (왕복 1회)
     const bundle = await callAPI('getLoginBundle', { userId: uid, date: today });
@@ -197,7 +211,7 @@ function App() {
 
   };
 
-  const logout = async () => { await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setHiddenNotis([]); setView('login'); };
+  const logout = async () => { stopMkl(); await fbLogout(); clearSession(); setCurrentUser(null); setNotifications([]); setHiddenNotis([]); setView('login'); };
   const changeViewYear = (y) => { setViewYear(y); setViewYearState(String(y)); setNotifications([]); loadHidden(); };
 
   const goStudentMenu = async () => {
@@ -244,6 +258,7 @@ function App() {
               <button key={t} type="button" aria-label={t + ' 테마'} onClick={() => setTheme(t)} className={`w-8 h-8 rounded-full border-2 ${theme === t ? 'border-gray-800 scale-110 shadow-inner' : 'border-transparent'} ${THEMES[t].btn} transition-all cursor-pointer hover:scale-110`} />
             ))}
           </div>
+          {currentUser && currentUser.role === 'student' && <MklChip studentName={currentUser.name} alertMsg={alertMsg} />}
           {currentUser && <NotificationBell items={visibleNotis} th={th} onDelete={(k) => deleteNotis([k])} onClear={deleteNotis} />}
           {currentUser && (
             <button type="button" onClick={logout} className="hidden sm:flex items-center gap-1.5 text-sm font-bold bg-white px-5 py-2.5 rounded-xl shadow-md border border-gray-200 hover:bg-gray-100 transition-all text-gray-800 whitespace-nowrap">

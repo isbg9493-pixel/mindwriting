@@ -8,6 +8,7 @@ import { TopicMaker } from './topicMaker.jsx';
 import { SurveyAdmin } from './surveyAdmin.jsx';
 import { StudyAdmin, GradeSetting } from './studyAdmin.jsx';
 import { WallView } from './wall.jsx';
+import { MklSetting } from '../components/mklLink.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
 function YearManager({ viewYear, onChangeYear, alertMsg }) {
@@ -965,6 +966,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
           <div>
             <h3 className="text-xl font-bold mb-4">🎒 학년 설정</h3>
             <GradeSetting callAPI={callAPI} alertMsg={alertMsg} />
+            <MklSetting callAPI={callAPI} alertMsg={alertMsg} />
 
             <h3 className="text-xl font-bold mb-4">📚 학년도 관리</h3>
             <YearManager viewYear={viewYear} onChangeYear={onChangeYear} alertMsg={alertMsg} />

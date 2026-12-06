@@ -430,6 +430,13 @@ const A = {
   async getWallSeen() { return (await fbGet(P('wallSeen/' + (S.role === 'teacher' ? 'teacher' : S.sid)))) || ''; },
   async markWallSeen() { const t = nowIso(); await fbSet(P('wallSeen/' + (S.role === 'teacher' ? 'teacher' : S.sid)), t); return t; },
 
+  /* 💰 MKL 연결 기록 (선생님 설정에서 보기·풀기) — years/{y}/mkl/{sid} = {hub} */
+  async getMklLinks() {
+    const [m, st] = await Promise.all([fbGet(P('mkl')), fbGet(P('students'))]);
+    return Object.keys(m || {}).map((sid) => ({ sid, name: (st && st[sid] && st[sid].name) || sid, hub: m[sid] && m[sid].hub })).sort((a, b) => String(a.hub).localeCompare(String(b.hub)));
+  },
+  async clearMklLink({ sid }) { await fbRemove(P('mkl/' + sid)); return { success: true }; },
+
   /* AI 피드백 */
   generateFeedback: (p) => gas('generateFeedback', Object.assign({ year: Y() }, p), true)
 };

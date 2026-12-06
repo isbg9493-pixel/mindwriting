@@ -46,7 +46,8 @@ years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comm
 years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
 years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
 years/{y}/daily/{date}/lv/{lo|mid|hi}/{vocab|reading}  🆕 수준별 학생용 (정답 없음). 예전 자료는 daily/{date}/{kind}
-years/{y}/config                {grade(1~6, 기본 5), wallOff, commentsOff}   학년·담벼락 설정 (학생 읽기)
+years/{y}/config                {grade(1~6, 기본 5), wallOff, commentsOff, mklHub}   학년·담벼락·MKL 연결 코드 (학생 읽기)
+years/{y}/mkl/{sid}              {hub:'s07'}  이 학생이 연결한 체크보드 번호 — 학생이 한 번만 씀, 선생님이 풀기
 years/{y}/levels/{sid}           {auto, manual, pct, n, at}   수준 lo/mid/hi — 학생은 자기 것만 읽기, 화면엔 절대 안 보임
 years/{y}/wall/{wid}             {sid, name, type, date, final, topic, at}   공개한 글 복사본 (규칙이 원본 final·type·이름과 같은지 확인)
 years/{y}/wallComments/{wid}/{cid} {sid('teacher'=선생님), name, text(≤300), at}  학생은 쓰기·자기 것 지우기만, 수정 불가
@@ -99,6 +100,16 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 - 독해: 최소 3문단(`paragraphs[]`, 화면에 "n문단" 표시), 5문항 = 사실 확인·중심 생각·낱말 뜻·추론·구조·평가 (`skill`). 선생님 화면에 학생별·반 전체 영역 정답률.
 - `computeLevel`(JS)과 `computeLevel_`(GAS)은 **같은 규칙**이어야 한다.
 
+## 4-7. 💰 MKL 학급 은행 (MKL WORLD, 2026-12 M5) — `lib/mkl.js`, `components/mklLink.jsx`
+- 허브 = 우리반 체크보드(classcheck). 엔진 저장소의 `wonri-engine/v1/bank-client.js`를 **실행 중에** 불러 씀(같은 GitHub Pages 출처 → 실패 시 원본 주소). 번들에 넣지 않음.
+- 선생님 설정 → "💰 MKL 학급 은행 연결"에 체크보드 연결 코드 저장(`config/mklHub`, 기본값 `MKL_HUB_DEFAULT`). 연결한 학생 목록·[풀기].
+- 학생: 머리줄 "💰 MKL 연결" → 체크보드 명단에서 이름(마음 쑥쑥 이름과 같으면 미리 골라 둠) → 체크보드 비밀번호(처음이면 정하기). 연결되면 "💰 잔액".
+  이 계정이 연결한 체크보드 번호(`mkl/{sid}`)와 이 기기의 체크보드 로그인이 같을 때만 적립 → 같은 기기를 여러 명이 써도 남의 통장에 안 쌓임.
+- 적립(app 'writing', 하루 상한은 체크보드 앱 상한): 감정 1 · 오늘의 어휘 1 · 오늘의 독해 1 · 글 제출 2 (`MKL_REWARDS`). ref `writing:{종류}:{날짜[_글종류]}` 하루 한 번.
+  `App.jsx`의 callAPI 가 액션 성공 뒤 `mklAfter` 로 부른다. 실패·상한·꺼짐이어도 마음 쑥쑥 흐름은 그대로.
+- **개인정보**: 체크보드로 가는 건 적립 줄(활동 이름·숫자)뿐. 감정·글·설문 내용은 절대 보내지 않는다.
+- 점검: `sh test/build-test.sh && python3 test/e2e_mkl.py` (가짜 체크보드 은행으로 연결·틀린 비번·적립·중복)
+
 ## 5. 학년도 규칙
 - 학생은 `meta/currentYear` 학년도로만 가입·로그인. 학년도가 바뀌면 새로 가입한다.
 - 선생님은 대시보드 위 선택 상자로 아무 학년도나 본다(댓글도 가능). "선생님 설정 → 학년도 관리"에서 새 학년도 만들기 / 학생 로그인 학년도 지정.
@@ -108,6 +119,7 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 npm install          # 처음 한 번
 ./build.sh           # src → docs/assets, index.html의 ?v= 버전 자동 갱신(아이패드 캐시 방지)
 sh test/build-test.sh && python3 test/e2e.py   # 가짜 Firebase·GAS로 전체 흐름 점검
+python3 test/e2e_mkl.py                         # 💰 MKL 연결·적립 점검
 ```
 GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `main`, 폴더 `/docs`).
 

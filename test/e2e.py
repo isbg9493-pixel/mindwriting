@@ -440,4 +440,5 @@ async def main():
     print('페이지 오류:', ERR or '없음')
     if ERR: sys.exit(1)
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())
