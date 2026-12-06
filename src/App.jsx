@@ -180,6 +180,20 @@ function App() {
     });
   }, []);
 
+  /** 🔢 체크보드 비밀번호로 로그인 → '' (성공) | 오류 글 (로그인 화면이 그 자리에 보여 줌) */
+  const handleHubAuth = async (hubSid, idToken) => {
+    let out;
+    setIsLoading(true);
+    try { out = await runAction('loginHub', { hubSid, idToken }); }
+    catch (e) { return e.message || '로그인하지 못했어요.'; }
+    finally { setIsLoading(false); }
+    const res = await enter(out);
+    if (!res) return '로그인 연결에 실패했어요.';
+    setCurrentUser(res);
+    if (res.mustChangePassword) { setView('forcePasswordChange'); return ''; }
+    await proceedAfterLogin(res.id);
+    return '';
+  };
   const handleAuth = async (id, pw, isLogin, isTeacher, name) => {
     if (isTeacher) {
       const res = await enter(await callAPI('login', { id: 'teacher', pw: pw.trim(), isTeacher: true }));
@@ -310,7 +324,7 @@ function App() {
       <main className="max-w-5xl mx-auto px-3 py-2 sm:p-4 relative z-10">
         {view === 'boot' && <div className="max-w-md mx-auto mt-16 text-center text-gray-400 font-bold animate-pulse">불러오는 중... 🌱</div>}
         {view === 'noconfig' && <div className="max-w-md mx-auto mt-16 p-8 bg-white rounded-3xl shadow-xl text-center"><p className="text-xl font-bold mb-2">설정이 필요해요</p><p className="text-gray-500">config.js에 Firebase와 GAS 주소를 넣어 주세요. (README 참고)</p></div>}
-        {view === 'login' && <LoginView onAuth={handleAuth} th={th} />}
+        {view === 'login' && <LoginView onAuth={handleAuth} onHubAuth={handleHubAuth} th={th} />}
         {view === 'forcePasswordChange' && <ForcePasswordChange userId={currentUser.id} callAPI={callAPI} th={th} onDone={() => proceedAfterLogin(currentUser.id)} />}
         {view === 'mood' && <MoodCheckIn userId={currentUser.id} today={today} onComplete={async (data) => { await callAPI('saveMood', data); await routeAfterMood(currentUser.id); }} th={th} />}
         {view === 'studentMenu' && (

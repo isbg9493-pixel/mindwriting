@@ -93,6 +93,8 @@ const A = {
   /* 로그인·계정 (GAS) */
   login: (p) => gas('login', p),
   register: (p) => gas('register', p),
+  hubCode: () => gas('hubCode', {}),
+  loginHub: (p) => gas('loginHub', p),
   changeStudentPassword: (p) => gas('changeStudentPassword', p, true),
   changePassword: (p) => gas('changePassword', p, true),
   resetStudentPassword: (p) => gas('resetStudentPassword', Object.assign({ year: Y() }, p), true),

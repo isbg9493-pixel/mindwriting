@@ -21,7 +21,7 @@ export async function connectHub() {
     async hasPin(s) { return !!S.pins[s]; }, async resume() { return S.bind; },
     async login(s, p) { if (S.pins[s] === p) { S.bind = s; return true; } return false; },
     async createPin(s, p) { if (S.pins[s]) return 'exists'; S.pins[s] = p; S.bind = s; return true; },
-    async logout() { S.bind = null; }, onChange(f) { subs.add(f); }, stop() {}, async start(s) { H.sid = s; return H; },
+    async logout() { S.bind = null; }, async idToken() { return JSON.stringify({ hub: S.bind }); }, onChange(f) { subs.add(f); }, stop() {}, async start(s) { H.sid = s; return H; },
     balance() { return S.ledger.reduce((a, e) => a + e.amt, 0); }, today() { return S.daily; }, cap() { return 5; },
     async earn(app, amt, why, ref) {
       if (S.ledger.some((e) => e.ref === ref)) return { got: 0, reason: 'dup' };
@@ -67,6 +67,36 @@ async def main():
         led = await st.evaluate('window.__hub.ledger')
         assert [e['ref'] for e in led] == [f'writing:mood:{TODAY}', f'writing:vocab:{TODAY}'], led
         print('MKL 적립 OK', led)
+
+        # ── 🔢 다음부터는 체크보드 비밀번호 4자리로 로그인 (새 기기 = 새 창)
+        st2 = await page_for(br, 'student-pin', True)
+        await st2.context.route('**/wonri-engine/v1/bank-client.js', bank)
+        await st2.goto(f'http://127.0.0.1:{PORT}/index.html')
+        await st2.get_by_role('button', name='✅ 체크보드 비밀번호 4자리로 들어가기').click()
+        await st2.get_by_role('button', name='박솔').click()          # 박솔: 체크보드 비번 없음
+        await st2.get_by_placeholder('••••').fill('3690')
+        await st2.get_by_role('button', name='들어가기', exact=True).click()
+        await st2.get_by_text('아직 체크보드 비밀번호가 없어요').wait_for()
+        await st2.evaluate("window.__hub.pins.s02 = '3690'")          # 비번은 있지만 글쓰기 MKL 연결 안 함
+        await st2.get_by_placeholder('••••').fill('3690')
+        await st2.get_by_role('button', name='들어가기', exact=True).click()
+        await st2.get_by_text('처음 한 번은 아이디로 로그인해서').wait_for()
+        await st2.get_by_role('button', name='다른 이름').click()
+        await st2.get_by_role('button', name='김하늘').click()
+        await st2.get_by_placeholder('••••').fill('1111')
+        await st2.get_by_role('button', name='들어가기', exact=True).click()
+        await st2.get_by_text('비밀번호가 달라요.').wait_for()
+        await st2.screenshot(path=f'{e2e.SHOTS}/s-pin-login.png')
+        await st2.get_by_placeholder('••••').fill('2580')
+        await st2.get_by_role('button', name='들어가기', exact=True).click()
+        await st2.get_by_role('button', name='💰 0').wait_for()          # 들어오자마자 MKL 도 이어짐 (새 창이라 가짜 장부는 비어 있음)
+        assert await st2.evaluate("localStorage.getItem('ms_login_mode')") == 'pin'
+        print('비밀번호 4자리 로그인 OK')
+        # 다음에 열면 바로 4자리 화면 (김하늘 미리 골라 둠)
+        await st2.evaluate("sessionStorage.clear()")
+        await st2.goto(f'http://127.0.0.1:{PORT}/index.html')
+        await st2.get_by_text('1번 김하늘').wait_for()
+        print('다음 접속 때 4자리 화면 OK')
         await br.close()
     print('페이지 오류:', ERR or '없음')
     if ERR: sys.exit(1)

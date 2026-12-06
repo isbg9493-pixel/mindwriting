@@ -64,6 +64,17 @@ def gas(body):
         setp(f'private/users/{y}/{p["id"]}', {'pw': p['pw'], 'name': p['name']})
         setp(f'years/{y}/students/{p["id"]}', {'name': p['name']})
         return {'token': tok({'uid': f's_{y}_{p["id"]}', 'role': 'student', 'y': y, 'sid': p['id']}), 'user': {'id': p['id'], 'role': 'student', 'name': p['name']}}
+    if a == 'hubCode':
+        return {'code': (getp(f'years/{y}/config') or {}).get('mklHub', '')}
+    if a == 'loginHub':   # 진짜 GAS는 체크보드 checks/_probe 를 그 입장권으로 읽어 본다 — 여기선 가짜 입장권의 hub 값으로 흉내
+        t = json.loads(p.get('idToken') or '{}')
+        if t.get('hub') != p.get('hubSid'): raise Exception('체크보드 비밀번호 확인이 안 됐어요. 다시 해 주세요.')
+        m = getp(f'years/{y}/mkl') or {}
+        sids = [k for k, v in m.items() if (v or {}).get('hub') == p['hubSid']]
+        if not sids: raise Exception('처음 한 번은 아이디로 로그인해서 💰 MKL 연결을 해 주세요. 그다음부터 비밀번호 4자리로 들어올 수 있어요.')
+        if len(sids) > 1: raise Exception('이 체크보드 이름이 글쓰기 계정 여러 개와 연결돼 있어요. 선생님께 말씀드려요.')
+        u = getp(f'private/users/{y}/{sids[0]}')
+        return {'token': tok({'uid': f's_{y}_{sids[0]}', 'role': 'student', 'y': y, 'sid': sids[0]}), 'user': {'id': sids[0], 'role': 'student', 'name': u['name'], 'mustChangePassword': u.get('mustChangePassword', False)}}
     if a in ('ensureDaily', 'getDailyFull'):
         yy = who.get('y') or p['year']; lv = p.get('lv') or 'mid'
         if p['kind'] == 'vocab':

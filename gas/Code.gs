@@ -123,11 +123,13 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents);
     const p = req.payload || {};
     const act = req.action;
-    const open = { login: 1, register: 1 };
+    const open = { login: 1, register: 1, hubCode: 1, loginHub: 1 };
     const w = open[act] ? null : who_(req.idToken);
     switch (act) {
       case 'login': result.data = loginUser(p); break;
       case 'register': result.data = registerUser(p); break;
+      case 'hubCode': result.data = hubCode_(); break;
+      case 'loginHub': result.data = loginHub_(p); break;
       case 'changeStudentPassword': result.data = changeStudentPassword(w, p); break;
       case 'changePassword': needTeacher_(w); result.data = changePassword(p); break;
       case 'resetStudentPassword': needTeacher_(w); result.data = resetStudentPassword(p); break;
@@ -182,6 +184,41 @@ function loginUser(p) {
     db_('patch', 'private/users/' + y + '/' + sid, { pw: hashPassword(pw, s), salt: s });
   } else throw new Error('아이디나 비밀번호가 틀렸습니다.');
   const shown = db_('get', 'years/' + y + '/students/' + sid + '/name');   // 선생님이 고친 이름이 우선
+  return studentToken_(y, sid, shown || u.name, u.mustChangePassword);
+}
+/* ───── 🔢 체크보드 비밀번호로 로그인 (2026-12) ─────
+ * 아이디로 한 번 로그인해서 💰 MKL 연결(years/{y}/mkl/{sid} = {hub:'s07'})을 해 둔 학생은
+ * 다음부터 '체크보드 이름 + 체크보드 비밀번호 4자리'로 들어올 수 있다.
+ * 확인 방법: 화면이 체크보드에 로그인(bind)한 뒤 그 기기의 체크보드 입장권(idToken)을 보낸다 →
+ * 서버가 체크보드 DB의 checks/_probe/{번호} 를 그 입장권으로 읽어 본다. 체크보드 보안 규칙은
+ * '그 번호의 맞는 PIN으로 로그인한 기기'에게만 이 칸을 읽게 해 주므로, 읽히면 비밀번호를 안다는 뜻.
+ * 체크보드 주소는 화면이 보낸 값이 아니라 선생님이 저장한 연결 코드(config/mklHub)에서 만든다 → 가짜 체크보드로 속일 수 없다. */
+function hubDbUrl_(code) {
+  const p = String(code || '').trim().split('.');
+  if (p.length !== 3 || !p[1] || !p[2]) return '';
+  return p[2] === 'us-central1' ? 'https://' + p[1] + '-default-rtdb.firebaseio.com' : 'https://' + p[1] + '-default-rtdb.' + p[2] + '.firebasedatabase.app';
+}
+/** 로그인 화면용: 이 학년도의 체크보드 연결 코드(비밀 아님). 없으면 '' → 화면이 단추를 숨긴다 */
+function hubCode_() {
+  const y = currentYear_();
+  return { code: String(db_('get', 'years/' + y + '/config/mklHub') || '') };
+}
+function loginHub_(p) {
+  const y = currentYear_();
+  const hubSid = String(p.hubSid || ''), tk = String(p.idToken || '');
+  if (!/^s[0-9]{2,3}$/.test(hubSid) || !tk) throw new Error('체크보드 로그인 정보가 없어요. 다시 해 주세요.');
+  const url = hubDbUrl_(db_('get', 'years/' + y + '/config/mklHub'));
+  if (!url) throw new Error('선생님이 아직 체크보드 연결을 하지 않았어요. 아이디로 들어와 주세요.');
+  const res = UrlFetchApp.fetch(url + '/checks/_probe/' + hubSid + '.json?auth=' + encodeURIComponent(tk), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('체크보드 비밀번호 확인이 안 됐어요. 다시 해 주세요.');
+  const map = db_('get', 'years/' + y + '/mkl') || {};
+  const sids = Object.keys(map).filter((k) => map[k] && map[k].hub === hubSid);
+  if (!sids.length) throw new Error('처음 한 번은 아이디로 로그인해서 💰 MKL 연결을 해 주세요. 그다음부터 비밀번호 4자리로 들어올 수 있어요.');
+  if (sids.length > 1) throw new Error('이 체크보드 이름이 글쓰기 계정 여러 개와 연결돼 있어요. 선생님께 말씀드려요.');
+  const sid = sids[0];
+  const u = db_('get', 'private/users/' + y + '/' + sid);
+  if (!u) throw new Error('글쓰기 계정을 찾지 못했어요. 선생님께 말씀드려요.');
+  const shown = db_('get', 'years/' + y + '/students/' + sid + '/name');
   return studentToken_(y, sid, shown || u.name, u.mustChangePassword);
 }
 function registerUser(p) {

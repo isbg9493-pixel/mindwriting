@@ -92,6 +92,24 @@ export async function award(kind, key, why) {
   return '';
 }
 
+/* ───── 🔢 체크보드 비밀번호로 로그인 (로그인 화면에서, 마음 쑥쑥 로그인 전) ───── */
+/** 체크보드를 열고 명단 + 이 기기가 이미 로그인된 체크보드 번호 */
+export async function hubForLogin(code) {
+  const lib = await loadLib();
+  M.code = code;
+  M.hub = await lib.connectHub(code);
+  const [roster, dev] = await Promise.all([M.hub.roster(), M.hub.resume().catch(() => null)]);
+  return { roster, dev };
+}
+/** 체크보드 비밀번호 확인 → {ok, idToken} | {ok:false, msg}. 맞으면 이 기기가 그 번호로 체크보드에 로그인(bind)된다 */
+export async function hubLoginProof(hubSid, pin) {
+  if (!M.hub) return { ok: false, msg: '체크보드에 연결하지 못했어요.' };
+  if (!(await M.hub.hasPin(hubSid))) return { ok: false, msg: '아직 체크보드 비밀번호가 없어요. 체크보드에서 먼저 정해 주세요.' };
+  if ((await M.hub.login(hubSid, pin)) !== true) return { ok: false, msg: '비밀번호가 달라요.' };
+  if (typeof M.hub.idToken !== 'function') return { ok: false, msg: '체크보드 연결 도구가 옛것이에요. 잠시 뒤 다시 해 주세요.' };
+  return { ok: true, idToken: await M.hub.idToken() };
+}
+
 /** 로그아웃: 체크보드 연결은 기기에 남겨 둔다(다음에 바로 적립). 기기를 넘겨줄 때는 unlinkDevice() */
 export function stopMkl() { if (M.hub) M.hub.stop(); M.status = 'off'; M.sid = null; emit(); }
 export async function unlinkDevice() { if (M.hub) await M.hub.logout(); M.status = M.code ? 'need' : 'off'; emit(); }
