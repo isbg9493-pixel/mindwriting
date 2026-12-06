@@ -46,6 +46,7 @@ async def main():
         await st.get_by_text('오늘 하루는 어땠어?').wait_for()
         await st.get_by_role('button', name='💰 MKL 연결').click()
         await st.get_by_role('button', name='1김하늘').wait_for()
+        await st.screenshot(path=f'{e2e.SHOTS}/s-mkl-link.png')
         await st.get_by_role('button', name='다음').click()
         await st.get_by_placeholder('••••').fill('1111')
         await st.get_by_role('button', name='연결하기').click()

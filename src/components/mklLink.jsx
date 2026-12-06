@@ -1,5 +1,6 @@
 /* 💰 MKL 연결 — 머리줄 단추(잔액 / 연결하기) + 체크보드 이름·비밀번호로 이 기기를 연결하는 창 */
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { onMkl, hubRoster, hubHasPin, hubDeviceSid, linkHub, isEasyPin, testHubCode } from '../lib/mkl.js';
 import { MKL_HUB_DEFAULT, MKL_REWARDS } from '../lib/constants.js';
 
@@ -69,9 +70,10 @@ function MklLinkModal({ studentName, onClose, alertMsg }) {
   };
 
   const title = step === 'pick' ? '체크보드에서 내 이름을 골라요' : step === 'pin' ? '체크보드 비밀번호 4자리' : step === 'new1' ? '처음이에요! 체크보드 비밀번호 4자리를 정해요' : '한 번 더 똑같이 넣어 주세요';
-  return (
+  // 머리줄(header)은 backdrop-blur 때문에 fixed 창을 자기 안에 가둔다 → body 에 직접 그린다(portal)
+  return createPortal(
     <div className="fixed inset-0 z-[99999] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center mb-2">
           <h3 className="text-lg font-bold">💰 MKL 연결</h3>
           <button type="button" onClick={onClose} className="text-gray-400 font-bold text-xl">✕</button>
@@ -80,7 +82,7 @@ function MklLinkModal({ studentName, onClose, alertMsg }) {
         <p className="font-bold mb-3">{title}</p>
         {list === null && <p className="text-gray-400 font-bold animate-pulse">명단을 불러오는 중…</p>}
         {list && step === 'pick' && (
-          <div className="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto mb-4">
+          <div className="grid grid-cols-3 gap-2 max-h-[45vh] overflow-y-auto mb-4">
             {list.map((x) => (
               <button key={x.sid} type="button" onClick={() => setSel(x.sid)}
                 className={`p-2 rounded-xl border-2 text-sm font-bold ${sel === x.sid ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 bg-white'}`}>
@@ -104,7 +106,8 @@ function MklLinkModal({ studentName, onClose, alertMsg }) {
             className="flex-1 p-3 rounded-xl bg-emerald-500 text-white font-bold disabled:opacity-50">{busy ? '확인 중…' : step === 'pick' ? '다음' : '연결하기'}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
