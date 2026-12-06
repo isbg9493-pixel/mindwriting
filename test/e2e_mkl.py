@@ -38,7 +38,7 @@ async def main():
         br = await pw.chromium.launch()
         st = await page_for(br, 'student', True)
         async def bank(r): await r.fulfill(body=FAKE_BANK, content_type='text/javascript', headers={'Access-Control-Allow-Origin': '*'})
-        await st.context.route('**/wonri-engine/v1/bank-client.js', bank)
+        await st.context.route('**/wonri-engine/v1/bank-client.js*', bank)
         await st.goto(f'http://127.0.0.1:{PORT}/index.html')
         await st.get_by_placeholder('아이디를 입력해줘').fill('s01')
         await st.get_by_placeholder('비밀번호').fill('abcd')
@@ -70,7 +70,7 @@ async def main():
 
         # ── 🔢 다음부터는 체크보드 비밀번호 4자리로 로그인 (새 기기 = 새 창)
         st2 = await page_for(br, 'student-pin', True)
-        await st2.context.route('**/wonri-engine/v1/bank-client.js', bank)
+        await st2.context.route('**/wonri-engine/v1/bank-client.js*', bank)
         await st2.goto(f'http://127.0.0.1:{PORT}/index.html')
         await st2.get_by_role('button', name='✅ 체크보드 비밀번호 4자리로 들어가기').click()
         await st2.get_by_role('button', name='박솔').click()          # 박솔: 체크보드 비번 없음

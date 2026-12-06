@@ -11,6 +11,8 @@
 import { fbGet, fbSet } from './firebase.js';
 import { MKL_REWARDS } from './constants.js';
 
+// 엔진 bank-client 판 번호 — 주소에 붙여 아이패드가 예전 파일(캐시)을 쓰지 않게 한다. 엔진의 bank-client 를 고치면 함께 올린다
+const BANK_CLIENT_V = '1.6';
 const ENGINE = [new URL('../wonri-engine/v1/', location.href).href, 'https://isbg9493-pixel.github.io/wonri-engine/v1/'];
 // esbuild 가 묶지 않도록 브라우저의 import() 를 그대로 쓴다
 const dynImport = new Function('u', 'return import(u)');
@@ -28,7 +30,7 @@ export function onMkl(fn) { M.subs.add(fn); fn(snapshot()); return () => M.subs.
 async function loadLib() {
   if (M.lib) return M.lib;
   let last;
-  for (const b of ENGINE) { try { M.lib = await dynImport(b + 'bank-client.js'); return M.lib; } catch (e) { last = e; } }
+  for (const b of ENGINE) { try { M.lib = await dynImport(b + 'bank-client.js?v=' + BANK_CLIENT_V); return M.lib; } catch (e) { last = e; } }
   throw last || new Error('ENGINE');
 }
 
