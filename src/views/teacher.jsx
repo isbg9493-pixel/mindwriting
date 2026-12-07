@@ -79,7 +79,7 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
               {meta.currentYear === y && <span className="text-xs font-bold bg-emerald-500 text-white px-2 py-0.5 rounded-full">학생 로그인 중</span>}
               {viewYear === y && <span className="text-xs font-bold bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">지금 보는 중</span>}
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-x-3 gap-y-1 [&>button]:whitespace-nowrap">
               {viewYear !== y && <button type="button" onClick={() => onChangeYear(y)} className="text-xs font-bold text-gray-500 hover:underline">이 학년도 보기</button>}
               {meta.currentYear !== y && <button type="button" onClick={() => makeCurrent(y)} className="text-xs font-bold text-emerald-600 hover:underline">학생 로그인 학년도로 지정</button>}
               <button type="button" disabled={busy} onClick={() => exportYear(y)} className="text-xs font-bold text-sky-600 hover:underline">📦 내보내기</button>
@@ -612,9 +612,9 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
                   <p className="text-sm font-bold text-gray-400">{selectedDate} 기준</p>
                   <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-full sm:w-auto">
-                    <button onClick={() => setMoodFilter('all')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodFilter === 'all' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>전체</button>
-                    <button onClick={() => setMoodFilter('submitted')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodFilter === 'submitted' ? 'bg-blue-500 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>제출자 ({moodSubmittedIds.size})</button>
-                    <button onClick={() => setMoodFilter('missing')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodFilter === 'missing' ? 'bg-red-400 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>미제출자 ({missingMoodStudents.length})</button>
+                    <button onClick={() => setMoodFilter('all')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'all' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>전체</button>
+                    <button onClick={() => setMoodFilter('submitted')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'submitted' ? 'bg-blue-500 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>제출자 ({moodSubmittedIds.size})</button>
+                    <button onClick={() => setMoodFilter('missing')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'missing' ? 'bg-red-400 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>미제출자 ({missingMoodStudents.length})</button>
                   </div>
                 </div>
 
