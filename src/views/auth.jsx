@@ -115,7 +115,9 @@ function HubLogin({ code, onHubAuth, onBack, th }) {
 
 function LoginView({ onAuth, onHubAuth, th }) {
   const [isLogin, setIsLogin] = useState(true);
-  const [isTeacher, setIsTeacher] = useState(false);
+  // 체크보드 교사 화면의 바로가기(?teacher=1)로 왔으면 처음부터 '선생님' 탭 (이미 로그인돼 있으면 이 화면 없이 바로 관리 화면)
+  const wantTeacher = typeof location !== 'undefined' && new URLSearchParams(location.search).get('teacher') === '1';
+  const [isTeacher, setIsTeacher] = useState(wantTeacher);
   const [id, setId] = useState('');
   const [pw, setPw] = useState('');
   const [name, setName] = useState('');
@@ -127,7 +129,7 @@ function LoginView({ onAuth, onHubAuth, th }) {
     runAction('hubCode').then((r) => {
       const c = (r && r.code) || '';
       setHubCode(c);
-      if (c && LS('ms_login_mode') === 'pin') setPinMode(true);   // 지난번에 4자리로 들어왔으면 바로 그 화면
+      if (c && LS('ms_login_mode') === 'pin' && !wantTeacher) setPinMode(true);   // 지난번에 4자리로 들어왔으면 바로 그 화면
     }).catch(() => {});
   }, []);
 
