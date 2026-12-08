@@ -245,6 +245,7 @@ async def main():
         await te.get_by_role('button', name='닫기').click()
         await te.get_by_role('button', name='📝 글 모아보기').click()
         await te.get_by_text('제출').first.wait_for()
+        await te.wait_for_timeout(700)
         await te.screenshot(path=f'{SHOTS}/t-writings-table.png', full_page=True)
         # 💬 댓글 기다리는 글 → 차례로 (글 2편 → 하나 저장하면 다음 글)
         await te.get_by_role('button', name='💬 댓글 기다리는 글 2 ▶').click()
@@ -252,7 +253,10 @@ async def main():
         await te.wait_for_timeout(700)
         await te.screenshot(path=f'{SHOTS}/t-writings-queue.png')
         await te.get_by_role('button', name='닫기').click()
-        await te.get_by_role('button', name='김하늘').click()
+        await te.get_by_role('button', name='김하늘 글똥누기').click()   # 카드의 종류 아이콘 → 그 글
+        await te.get_by_text('겨울 방학에 하고 싶은 일').first.wait_for()
+        await te.get_by_role('button', name='닫기').click()
+        await te.locator('#wt-s01 button').first.click()             # 이름 → 그 학생 글 전체
         await te.get_by_text('+ 이 글에 댓글 달기').first.click()
         await te.locator('textarea').fill('열 권 응원해!')
         await te.get_by_role('button', name='댓글 저장').click()

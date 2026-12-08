@@ -3,15 +3,16 @@ import { createPortal } from 'react-dom';
 import { WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, addDays, parseYMD } from '../lib/constants.js';
 
 /* 선생님 대시보드의 두 화면 (2026-12-08 개편)
-   ① MoodBoard  — "오늘 우리 반 마음": 반 전체를 이모지 격자로 한눈에, 먼저 살펴볼 친구, 칸을 누르면 옆(PC)·아래(폰) 창
-   ② WritingBoard — "글 모아보기": 학생 × 글 종류 표로 한눈에, 칸을 누르면 그 글, '댓글 기다리는 글'을 차례로 넘기며 댓글
+   ① MoodBoard  — "오늘 우리 반 마음": 반 전체를 이모지 격자로 한눈에, 먼저 살펴볼 친구, 칸을 누르면 가운데 창
+   ② WritingBoard — "글 모아보기": 마음과 같은 학생 카드 격자. 카드마다 낸 글 종류 아이콘(🟧 댓글 기다림·🟦 댓글 완료),
+      아이콘을 누르면 그 글이 가운데 창으로, '댓글 기다리는 글'을 차례로 넘기며 댓글
    댓글 칸(MoodCommentBox·WritingCommentBox)·학생 답글(StudentReplyView)은 teacher.jsx 의 것을 받아 쓴다(저장·읽음 처리 그대로) */
 
 const MOODS = Object.values(MOOD_CATEGORIES);
 const ATTN_CATS = ['red', 'blue'];   // 화남·슬픔 계열이 강하면 먼저 살펴볼 친구로
 
-/* ── 공용: 오른쪽(PC)·아래(폰)에서 나오는 창. 뒤를 누르거나 Esc 로 닫힘 ── */
-function Drawer({ open, onClose, children, title, nav }) {
+/* ── 공용: 화면 가운데 뜨는 창. 뒤를 누르거나 Esc 로 닫힘, ◀ ▶(← →)로 넘기기 ── */
+function Drawer({ open, onClose, children, title, nav, wide }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => {
@@ -26,8 +27,8 @@ function Drawer({ open, onClose, children, title, nav }) {
   if (!open) return null;
   // body 로 바로 띄운다: 탭 내용의 나타나기 효과(transform) 안에 있으면 fixed 창이 머리줄 밑에 깔리고 자리가 어긋나서
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-end lg:items-stretch lg:justify-end bg-black/30 animate-fade-in" onClick={onClose}>
-      <div className="bg-white w-full lg:w-[480px] max-h-[88vh] lg:max-h-none lg:h-full rounded-t-3xl lg:rounded-none shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/40 animate-fade-in" onClick={onClose}>
+      <div className={`bg-white w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100 flex-shrink-0">
           <div className="flex-1 min-w-0 font-black text-gray-800 truncate">{title}</div>
           {nav && <>
@@ -215,7 +216,7 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
   const cols = type ? TYPES.filter((t) => t.id === type) : TYPES.filter((t) => ws.some((w) => w.type === t.id));
   const doneIds = new Set(ws.map((w) => String(w.userId)));
   const waitList = students.flatMap((s) => of(s.id).filter((w) => !hasCmt(w)).reverse());   // 학생 순서 → 날짜 순
-  const rows = students.filter((s) => who === 'all' || (who === 'missing' ? !doneIds.has(String(s.id)) : of(s.id).some((w) => !hasCmt(w))));
+  const rows = students.filter((s) => (who === 'all' || (who === 'missing' ? !doneIds.has(String(s.id)) : of(s.id).some((w) => !hasCmt(w)))) && (!type || who === 'missing' || of(s.id).length > 0));
 
   // 열린 창: {sid, tid?} 학생(그 종류) / {queue:true, i} 댓글 기다리는 글 차례로 / {wid} 글 하나
   const qi = open && open.queue ? Math.min(open.i || 0, Math.max(0, waitList.length - 1)) : 0;
@@ -239,9 +240,11 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
   const card = (w) => <WritingCard key={w.id} w={w} th={th} teacherSettings={teacherSettings} showDate={multi || (open && open.wid)} CommentBox={CommentBox} ReplyView={ReplyView} callAPI={callAPI} onSaved={onCommentSaved} onReplySeen={onReplySeen} />;
   const sel = 'p-2 rounded-xl border-2 border-gray-200 font-bold text-gray-700 bg-white text-sm focus:outline-none';
 
+  const tcount = (tid) => new Set(allWritings.filter((w) => w?.date >= a && w?.date <= b && w.type === tid).map((w) => String(w.userId))).size;
+  const typesHere = TYPES.filter((t) => tcount(t.id) > 0 || t.id === type);
   return (
     <div>
-      {/* 한 줄 도구: 기간 · 종류 · 보기 · 댓글 기다리는 글 */}
+      {/* 한 줄 도구: 기간 · 보기 · 댓글 기다리는 글 */}
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="기간" value={span} onChange={(e) => setSpan(e.target.value)} className={sel}>
           <option value="day">📅 {date === today ? '오늘' : date}</option>
@@ -255,10 +258,6 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
           <span className="text-gray-400 font-bold">~</span>
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={sel} />
         </span>}
-        <select aria-label="글 종류" value={type} onChange={(e) => setType(e.target.value)} className={sel}>
-          <option value="">모든 종류</option>
-          {TYPES.map((t) => <option key={t.id} value={t.id}>{t.icon} {t.title}</option>)}
-        </select>
         <div className="flex gap-1 text-sm bg-gray-100 p-1 rounded-xl">
           {[['all', '전체'], ['missing', '안 낸 학생'], ['wait', '댓글 전']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setWho(k)} className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap ${who === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{l}</button>
@@ -269,61 +268,58 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
           💬 댓글 기다리는 글 {waitList.length} ▶
         </button>
       </div>
-      <p className="text-sm font-bold text-gray-500 mt-3">
+
+      {/* 제출 비율 막대 + 종류 거르기 (마음 화면과 같은 모양) */}
+      <p className="text-sm font-bold text-gray-500 mt-4 mb-2">
         {multi ? `${a} ~ ${b}` : a} · 제출 <b className="text-blue-600 text-lg">{doneIds.size}</b>/{students.length}명 · 글 {ws.length}편
       </p>
+      <div className="flex h-4 rounded-full overflow-hidden bg-gray-200 mb-3" aria-hidden="true">
+        <div className="bg-blue-400" style={{ width: (doneIds.size / Math.max(1, students.length) * 100) + '%' }} />
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
+        <Seg on={!type} onClick={() => setType('')}>모든 종류</Seg>
+        {typesHere.map((t) => <Seg key={t.id} on={type === t.id} onClick={() => setType(type === t.id ? '' : t.id)}>{t.icon} {t.title} {tcount(t.id)}</Seg>)}
+        {!typesHere.length && <span className="text-sm font-bold text-gray-400 py-2">{multi ? '이 기간에' : '이날'} 낸 글이 아직 없어요.</span>}
+      </div>
 
-      {/* 학생 × 종류 표 */}
+      {/* 학생 카드 격자: 카드마다 낸 글 종류를 아이콘으로 */}
       {students.length === 0 ? <p className="text-center text-gray-400 py-12 font-bold">아직 학생이 없어요.</p> : (
-        <div className="mt-2 overflow-x-auto rounded-2xl border border-gray-200 max-w-full w-fit">
-          <table className="w-max min-w-[320px] text-sm border-collapse">
-            <thead>
-              <tr className="bg-gray-50">
-                <th className="sticky left-0 z-10 bg-gray-50 text-left px-3 py-2 font-black text-gray-600 whitespace-nowrap">학생</th>
-                {cols.map((t) => (
-                  <th key={t.id} className="px-2 py-2 font-bold text-gray-600 whitespace-nowrap text-center">
-                    <div className="text-lg leading-none">{t.icon}</div><div className="text-xs">{t.title}</div>
-                    <div className="text-[11px] text-gray-400">{new Set(ws.filter((w) => w.type === t.id).map((w) => String(w.userId))).size}/{students.length}</div>
-                  </th>
-                ))}
-                {!cols.length && <th className="px-3 py-2 text-left text-gray-400 font-bold">이 기간에 낸 글이 없어요</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((s) => {
-                const mine = of(s.id);
-                return (
-                  <tr key={s.id} className="border-t border-gray-100 hover:bg-gray-50/60">
-                    <th className="sticky left-0 z-10 bg-white text-left px-2 py-1 font-bold whitespace-nowrap">
-                      <button type="button" onClick={() => setOpen({ sid: s.id })} className={`w-full text-left px-2 py-2 rounded-lg hover:bg-gray-100 ${mine.length ? 'text-gray-800' : 'text-gray-400'}`}>
-                        {s.name} <span className="text-xs font-bold text-gray-400">{mine.length ? mine.length + '편' : ''}</span>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 mt-3">
+          {students.map((s) => {
+            const mine = of(s.id), dim = !rows.some((x) => String(x.id) === String(s.id));
+            const tids = TYPES.filter((t) => mine.some((w) => w.type === t.id));
+            const wait = mine.filter((w) => !hasCmt(w)).length, bell = mine.some(newReply);
+            return (
+              <div key={s.id} id={'wt-' + s.id}
+                className={`relative rounded-2xl p-3 border-2 transition-all ${mine.length ? (wait ? 'bg-orange-50/60 border-orange-200' : 'bg-indigo-50/60 border-indigo-200') : 'bg-gray-50 border-dashed border-gray-200'} ${dim ? 'opacity-25' : ''}`}>
+                <button type="button" onClick={() => setOpen({ sid: s.id })} className="w-full text-left">
+                  <span className={`font-black text-base ${mine.length ? 'text-gray-800' : 'text-gray-400'}`}>{s.name}</span>
+                  <span className="ml-1 text-xs font-bold text-gray-400">{mine.length ? mine.length + '편' : '아직'}</span>
+                  {bell && <span className="absolute top-2 right-2 text-sm">🔔</span>}
+                </button>
+                <div className="flex flex-wrap gap-1.5 mt-2 min-h-[40px]">
+                  {tids.map((t) => {
+                    const c = mine.filter((w) => w.type === t.id), cw = c.some((w) => !hasCmt(w));
+                    return (
+                      <button key={t.id} type="button" title={t.title + (cw ? ' · 댓글 기다림' : ' · 댓글 완료')} aria-label={s.name + ' ' + t.title}
+                        onClick={() => setOpen({ sid: s.id, tid: t.id })}
+                        className={`relative w-10 h-10 rounded-xl text-xl flex items-center justify-center border-2 hover:scale-110 transition-transform ${cw ? 'bg-white border-orange-300' : 'bg-white border-indigo-300'}`}>
+                        {t.icon}
+                        {c.length > 1 && <span className="absolute -bottom-1 -right-1 text-[10px] font-black bg-gray-700 text-white rounded-full w-4 h-4 flex items-center justify-center">{c.length}</span>}
+                        {!cw && <span className="absolute -top-1 -right-1 text-[10px]">💬</span>}
                       </button>
-                    </th>
-                    {cols.map((t) => {
-                      const c = mine.filter((w) => w.type === t.id);
-                      if (!c.length) return <td key={t.id} className="text-center text-gray-300 px-2">·</td>;
-                      const wait = c.filter((w) => !hasCmt(w)).length, bell = c.some(newReply);
-                      return (
-                        <td key={t.id} className="text-center px-1 py-1">
-                          <button type="button" onClick={() => setOpen({ sid: s.id, tid: t.id })} title={wait ? '댓글 기다림' : '댓글 완료'}
-                            className={`min-w-[52px] px-2 py-2 rounded-xl font-black border-2 ${wait ? 'bg-orange-50 border-orange-200 text-orange-700' : 'bg-indigo-50 border-indigo-200 text-indigo-700'}`}>
-                            {wait ? '✓' : '💬'}{c.length > 1 ? <sub className="ml-0.5">{c.length}</sub> : null}{bell ? ' 🔔' : ''}
-                          </button>
-                        </td>
-                      );
-                    })}
-                    {!cols.length && <td />}
-                  </tr>
-                );
-              })}
-              {!rows.length && <tr><td colSpan={cols.length + 1} className="text-center text-gray-400 py-8 font-bold">조건에 맞는 학생이 없어요{who === 'missing' ? ' — 모두 냈어요 🎉' : ''}.</td></tr>}
-            </tbody>
-          </table>
+                    );
+                  })}
+                  {!tids.length && <span className="text-2xl grayscale opacity-30">📝</span>}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
-      <p className="text-xs font-bold text-gray-400 mt-2">🟧 ✓ 댓글 기다림 · 🟦 💬 댓글 완료 · 🔔 새 답글 · 이름을 누르면 그 학생 글 전체</p>
+      <p className="text-xs font-bold text-gray-400 mt-3">아이콘을 누르면 그 글이, 이름을 누르면 그 학생 글 전체가 떠요. 🟧 댓글 기다림 · 🟦💬 댓글 완료 · 🔔 새 답글</p>
 
-      <Drawer open={!!open} onClose={() => setOpen(null)} nav={nav} title={title}>
+      <Drawer wide open={!!open} onClose={() => setOpen(null)} nav={nav} title={title}>
         {open && open.queue && !waitList.length && <div className="text-center py-16"><div className="text-5xl mb-3">🎉</div><p className="font-black text-gray-700">이 기간 글에 댓글을 모두 달았어요!</p></div>}
         {open && !open.queue && !shown.length && <p className="text-center text-gray-400 py-16 font-bold">{multi ? '이 기간에' : '이날'} 낸 글이 없어요.</p>}
         <div className="space-y-4">{shown.map(card)}</div>
