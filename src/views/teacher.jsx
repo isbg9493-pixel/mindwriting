@@ -10,6 +10,7 @@ import { SurveyAdmin } from './surveyAdmin.jsx';
 import { StudyAdmin, GradeSetting } from './studyAdmin.jsx';
 import { WallView } from './wall.jsx';
 import { MklSetting } from '../components/mklLink.jsx';
+import { MoodBoard, WritingBoard } from './teacherBoards.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
 function YearManager({ viewYear, onChangeYear, alertMsg }) {
@@ -231,18 +232,13 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
   const [selectedDate, setSelectedDate] = useState(today);
   const [newPassword, setNewPassword] = useState('');
 
-  const [selectedStudentId, setSelectedStudentId] = useState(null);
-  const [writingFilter, setWritingFilter] = useState('all'); 
-  const [typeFilter, setTypeFilter] = useState(null);
-  const [moodFilter, setMoodFilter] = useState('all');
+  const [openW, setOpenW] = useState(null);       // 글 모아보기에서 열린 창 {sid, tid?, wid?} | {queue, i}
+  const [moodOpen, setMoodOpen] = useState(null); // 마음 격자에서 열린 학생
 
   const [moodViewMode, setMoodViewMode] = useState('daily');
   const [statsStudentId, setStatsStudentId] = useState('all');
   const [statsRangeDays, setStatsRangeDays] = useState(30);
 
-  const [rangeMode, setRangeMode] = useState(false);
-  const [rangeStart, setRangeStart] = useState(addDays(today, -2));
-  const [rangeEnd, setRangeEnd] = useState(today);
   const [wallFocus, setWallFocus] = useState(null);   // 🆕 담벼락 알림 → 그 글
   const [wallSeen, setWallSeen] = useState(null);
 
@@ -258,20 +254,15 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
   /* 🆕 알림·토스트를 누르면 그 글/감정 카드로 바로 이동해서 반짝 */
   const goWriting = (w) => {
-    setRangeMode(true);
-    setRangeStart(w.date && w.date < addDays(today, -30) ? w.date : addDays(today, -30));
-    setRangeEnd(today);
-    setTypeFilter(null);
-    setWritingFilter('all');
     setActiveTab('writings');
-    setSelectedStudentId(w.userId);
+    setOpenW({ sid: w.userId, wid: w.id, wide: w.date && w.date < addDays(today, -30) ? w.date : addDays(today, -30) });
     focusEl('w-' + w.id);
   };
   const goMood = (l) => {
     setActiveTab('moods');
     setMoodViewMode('daily');
-    setMoodFilter('all');
     setSelectedDate(l.date);
+    setMoodOpen(l.userId);
     focusEl('m-' + l.userId);
   };
 
@@ -323,7 +314,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
       }
     });
     callAPI('getSettings', {}).then(res => { if(res) setTeacherSettings(res); });
-    setSelectedStudentId(null);
+    setOpenW(null);
   }, [selectedDate]);
 
   useEffect(() => {
@@ -381,16 +372,6 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
     (data?.writings || []).forEach(w => { if (w?.date) set.add(w.date); });
     return set;
   }, [data.writings]);
-
-  const handleFilterChange = (filter) => {
-    setWritingFilter(filter);
-    setSelectedStudentId(null);
-  }
-
-  const handleTypeFilterChange = (typeId) => {
-    setTypeFilter(prev => prev === typeId ? null : typeId);
-    setSelectedStudentId(null);
-  }
 
   const handleSettingsSave = async () => {
     await callAPI('updateSettings', teacherSettings);
@@ -512,24 +493,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
   };
 
   const students = (data?.users || []).filter(u => u?.role === 'student');
-  const writingsToday = (data?.writings || []).filter(w => w?.date === selectedDate);
-  const writingsInRange = (data?.writings || []).filter(w => w?.date >= rangeStart && w?.date <= rangeEnd);
-  const baseWritings = rangeMode ? writingsInRange : writingsToday;
-
-  const overallSubmittedIds = new Set(baseWritings.map(w => String(w?.userId)));
-  const relevantWritingsForType = typeFilter ? baseWritings.filter(w => w?.type === typeFilter) : baseWritings;
-  const relevantSubmittedIds = new Set(relevantWritingsForType.map(w => String(w?.userId)));
-
-  const filteredStudentsForWriting = students.filter(s => {
-    const hasSubmitted = relevantSubmittedIds.has(String(s?.id));
-    if (writingFilter === 'submitted') return hasSubmitted;
-    if (writingFilter === 'missing') return !hasSubmitted;
-    return true;
-  });
-
   const moodLogsToday = (data?.moodLogs || []).filter(l => l?.date === selectedDate);
-  const moodSubmittedIds = new Set(moodLogsToday.map(l => String(l?.userId)));
-  const missingMoodStudents = students.filter(s => !moodSubmittedIds.has(String(s?.id)));
 
   const statsStartDate = statsRangeDays >= 9999 ? null : addDays(today, -(statsRangeDays - 1));
   const statsFilteredLogs = (data?.moodLogs || []).filter(l => {
@@ -556,19 +520,6 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
   });
   const maxWeekdayTotal = Math.max(1, ...weekdayCategoryCounts.map(w => w.total));
 
-  const quickRange = (n) => {
-    setRangeStart(addDays(today, -(n - 1)));
-    setRangeEnd(today);
-  };
-  const quickThisWeek = () => {
-    const d = parseYMD(today);
-    const dow = d.getDay();
-    const mondayOffset = dow === 0 ? -6 : 1 - dow;
-    const monday = addDays(today, mondayOffset);
-    setRangeStart(monday);
-    setRangeEnd(addDays(monday, 6));
-  };
-
   return (
     <div className="animate-fade-in">
       <div className="flex flex-col lg:flex-row lg:justify-between lg:items-start mb-6 gap-4">
@@ -587,8 +538,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
       </div>
       
       <div className="flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
-        <button onClick={()=>setActiveTab('moods')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>감정 카테고리</button>
-        <button onClick={()=>setActiveTab('writings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>글 모아보기 (스플릿 뷰)</button>
+        <button onClick={()=>setActiveTab('moods')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>😊 마음</button>
+        <button onClick={()=>setActiveTab('writings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>📝 글 모아보기</button>
         <button onClick={()=>setActiveTab('vocabReading')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해·수준</button>
         <button onClick={()=>{ setWallFocus(null); setActiveTab('wall'); }} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='wall'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>담벼락</button>
         <button onClick={()=>setActiveTab('survey')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
@@ -600,111 +551,16 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         {activeTab === 'moods' && (
           <div className="animate-fade-in">
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
-              <h3 className="text-xl font-bold flex items-center gap-2">😄 감정 현황</h3>
+              <h3 className="text-xl font-bold flex items-center gap-2">😊 우리 반 마음 <span className="text-sm font-bold text-gray-400">{moodViewMode === 'daily' ? selectedDate : ''}</span></h3>
               <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-full sm:w-auto">
-                <button onClick={() => setMoodViewMode('daily')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodViewMode === 'daily' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>📅 날짜별 현황</button>
+                <button onClick={() => setMoodViewMode('daily')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodViewMode === 'daily' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>📅 이날 한눈에</button>
                 <button onClick={() => setMoodViewMode('stats')} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${moodViewMode === 'stats' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>📊 감정 통계</button>
               </div>
             </div>
 
             {moodViewMode === 'daily' ? (
-              <div>
-                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6">
-                  <p className="text-sm font-bold text-gray-400">{selectedDate} 기준</p>
-                  <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-full sm:w-auto">
-                    <button onClick={() => setMoodFilter('all')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'all' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>전체</button>
-                    <button onClick={() => setMoodFilter('submitted')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'submitted' ? 'bg-blue-500 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>제출자 ({moodSubmittedIds.size})</button>
-                    <button onClick={() => setMoodFilter('missing')} className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 whitespace-nowrap rounded-lg font-bold transition-all ${moodFilter === 'missing' ? 'bg-red-400 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>미제출자 ({missingMoodStudents.length})</button>
-                  </div>
-                </div>
-
-                {moodFilter === 'missing' ? (
-                  missingMoodStudents.length === 0 ? (
-                    <p className="text-center text-gray-400 py-12 font-bold">오늘은 모든 학생이 감정을 기록했어요! 🎉</p>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {missingMoodStudents.map(s => (
-                        <div key={s?.id || Math.random()} className="bg-gray-50 p-4 rounded-xl border border-gray-200 flex items-center gap-3">
-                          <span className="w-8 h-8 rounded-full bg-gray-200 text-gray-500 flex items-center justify-center text-sm font-bold">{s?.name ? s.name[0] : '?'}</span>
-                          <span className="font-bold text-gray-600">{s?.name || '이름없음'}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )
-                ) : (
-                  <>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-                      {Object.values(MOOD_CATEGORIES).map(c => {
-                        const count = moodLogsToday.filter(log => log?.category === c.id).length;
-                        return (
-                          <div key={c.id} className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm text-center transform transition-transform hover:-translate-y-1 hover:shadow-md">
-                            <div className="text-4xl flex justify-center mb-2 pointer-events-none">{c.icon}</div>
-                            <p className="text-sm font-bold text-gray-500">{c.label}</p>
-                            <p className="text-2xl font-black text-gray-800">{count}명</p>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="space-y-6">
-                      {Object.values(MOOD_CATEGORIES).map(c => {
-                        const catStyle = CATEGORY_STYLES[c.id];
-                        const catStudents = students.filter(s => moodLogsToday.find(l => String(l?.userId) === String(s?.id) && l?.category === c.id));
-                        if (catStudents.length === 0) return null;
-                        return (
-                          <div key={c.id} className={`p-6 rounded-3xl border shadow-sm ${catStyle.bg} ${catStyle.border}`}>
-                            <h4 className="font-black text-lg mb-4 flex items-center gap-2 text-gray-800 border-b border-gray-200 pb-2">
-                              <span className="text-2xl">{c.icon}</span> {c.label} 학생들
-                              <span className="text-sm bg-white text-gray-700 px-3 py-1 rounded-full ml-2 shadow-sm">{catStudents.length}명</span>
-                            </h4>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                              {catStudents.map(s => {
-                                const log = moodLogsToday.find(l => String(l?.userId) === String(s?.id));
-                                return (
-                                  <div key={s?.id} id={'m-' + s?.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 transition-shadow">
-                                    <p className="font-bold text-gray-800 mb-1 flex items-center gap-2">
-                                      <span className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-sm">{s?.name ? s.name[0] : '익'}</span>
-                                      {s?.name || '이름없음'}
-                                    </p>
-                                    <div className="flex items-center gap-2 mb-2 ml-10">
-                                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${catStyle.bgLight} ${catStyle.text}`}>{log?.emotion || '감정 없음'}</span>
-                                      <span className="text-xs font-bold text-gray-400">강도 {log?.intensity || '-'}/5</span>
-                                    </div>
-                                    <p className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg italic border border-gray-100 min-h-[3rem]">"{log?.reason || '메모 없음'}"</p>
-                                    <MoodCommentBox
-                                      studentId={s?.id}
-                                      date={selectedDate}
-                                      initialComment={log?.comment || ''}
-                                      callAPI={callAPI}
-                                      th={th}
-                                      onSaved={(newComment) => {
-                                        setData(prev => ({
-                                          ...prev,
-                                          moodLogs: (prev.moodLogs || []).map(l =>
-                                            (String(l?.userId) === String(s?.id) && l?.date === selectedDate) ? { ...l, comment: newComment } : l
-                                          )
-                                        }));
-                                      }}
-                                    />
-                                    <StudentReplyView
-                                      reply={log?.studentReply || ''}
-                                      seen={log?.replySeen}
-                                      markAction="markMoodReplySeen"
-                                      markPayload={{ userId: s?.id, date: selectedDate }}
-                                      callAPI={callAPI}
-                                      onSeen={() => markMoodReplySeenLocal(s?.id, selectedDate)}
-                                    />
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
+              <MoodBoard students={students} logs={moodLogsToday} date={selectedDate} openId={moodOpen} setOpenId={setMoodOpen}
+                CommentBox={MoodCommentBox} ReplyView={StudentReplyView} callAPI={callAPI} th={th} setData={setData} onReplySeen={markMoodReplySeenLocal} />
             ) : (
               <div className="animate-fade-in space-y-6">
                 <div className="flex flex-wrap gap-3 items-center bg-gray-50 p-4 rounded-2xl border border-gray-200">
@@ -779,213 +635,10 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         )}
 
         {activeTab === 'writings' && (
-          <div className="animate-fade-in space-y-6">
-
-            <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
-                <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-full sm:w-auto">
-                  <button onClick={() => setRangeMode(false)} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${!rangeMode ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>📅 특정 날짜</button>
-                  <button onClick={() => setRangeMode(true)} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg font-bold transition-all ${rangeMode ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>🗓️ 기간 선택</button>
-                </div>
-                {rangeMode && (
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <input type="date" value={rangeStart} onChange={e => setRangeStart(e.target.value)} className="p-2 rounded-lg border-2 border-gray-200 font-bold text-gray-700 focus:outline-none" />
-                    <span className="text-gray-400 font-bold">~</span>
-                    <input type="date" value={rangeEnd} onChange={e => setRangeEnd(e.target.value)} className="p-2 rounded-lg border-2 border-gray-200 font-bold text-gray-700 focus:outline-none" />
-                    <button onClick={() => quickRange(3)} className="px-3 py-2 rounded-lg bg-white border border-gray-200 font-bold text-gray-500 hover:bg-gray-100">최근 3일</button>
-                    <button onClick={quickThisWeek} className="px-3 py-2 rounded-lg bg-white border border-gray-200 font-bold text-gray-500 hover:bg-gray-100">이번 주(월~일)</button>
-                    <button onClick={() => quickRange(7)} className="px-3 py-2 rounded-lg bg-white border border-gray-200 font-bold text-gray-500 hover:bg-gray-100">최근 7일</button>
-                  </div>
-                )}
-              </div>
-              {rangeMode && (
-                <p className="text-xs font-bold text-gray-400 mb-1">📌 {rangeStart} ~ {rangeEnd} 기간 동안 제출된 글을 모아서 보여줘요.</p>
-              )}
-
-              <p className="text-sm font-bold text-gray-600 mt-3 mb-3">📊 글 종류별 제출 현황 <span className="font-normal text-gray-400">(눌러서 그 종류 기준으로 필터링)</span></p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => handleTypeFilterChange(null)}
-                  className={`px-4 py-2 rounded-full text-sm font-bold border-2 transition-all ${!typeFilter ? `${th.primary} text-white border-transparent shadow-sm` : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}
-                >
-                  전체 ({overallSubmittedIds.size}/{students.length})
-                </button>
-                {Object.values(WRITING_TYPES).map(t => {
-                  const cnt = new Set(baseWritings.filter(w => w?.type === t.id).map(w => String(w?.userId))).size;
-                  const totalCnt = baseWritings.filter(w => w?.type === t.id).length;
-                  const active = typeFilter === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => handleTypeFilterChange(t.id)}
-                      className={`px-4 py-2 rounded-full text-sm font-bold border-2 transition-all ${active ? `${th.primary} text-white border-transparent shadow-sm` : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}
-                    >
-                      {t.icon} {t.title} ({cnt}/{students.length}{rangeMode ? `, 총 ${totalCnt}건` : ''})
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex flex-col lg:flex-row gap-6">
-              
-              <div className={`w-full lg:w-1/3 bg-gray-50 border border-gray-200 rounded-2xl p-4 flex-col h-[70vh] lg:h-[800px] ${selectedStudentId ? 'hidden lg:flex' : 'flex'}`}>
-                <div className="mb-4 flex-shrink-0">
-                  <div className="flex justify-between items-center mb-3 p-4 bg-white rounded-xl shadow-sm border border-gray-100">
-                    <span className="font-bold text-gray-700">{typeFilter ? `${WRITING_TYPES[typeFilter]?.title} 제출 현황` : (rangeMode ? '기간 내 전체 제출 현황' : '오늘의 전체 제출 현황')}</span>
-                    <div className="text-right">
-                      <span className="text-2xl font-black text-blue-600">{relevantSubmittedIds.size}</span>
-                      <span className="text-gray-400 font-bold"> / {students.length}명</span>
-                    </div>
-                  </div>
-                  
-                  <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl">
-                    <button onClick={() => handleFilterChange('all')} className={`flex-1 py-2 rounded-lg font-bold transition-all ${writingFilter === 'all' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>전체</button>
-                    <button onClick={() => handleFilterChange('submitted')} className={`flex-1 py-2 rounded-lg font-bold transition-all ${writingFilter === 'submitted' ? 'bg-blue-500 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>제출자</button>
-                    <button onClick={() => handleFilterChange('missing')} className={`flex-1 py-2 rounded-lg font-bold transition-all ${writingFilter === 'missing' ? 'bg-red-400 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>미제출</button>
-                  </div>
-                </div>
-
-                <div className="overflow-y-auto flex-1 space-y-2 pr-1 custom-scrollbar">
-                  {filteredStudentsForWriting.length === 0 ? (
-                    <p className="text-center text-gray-400 py-8 text-sm font-bold">조건에 맞는 학생이 없습니다.</p>
-                  ) : (
-                    filteredStudentsForWriting.map(s => {
-                      const hasSubmitted = relevantSubmittedIds.has(String(s?.id));
-                      const isSelected = String(selectedStudentId) === String(s?.id);
-                      
-                      let btnStyle = "border-transparent hover:bg-gray-200";
-                      if (isSelected) btnStyle = "border-gray-800 shadow-md transform scale-[1.02] ring-2 ring-gray-800 ring-opacity-20 z-10 relative";
-                      
-                      let bgStyle = "bg-gray-100 text-gray-400 opacity-60"; 
-                      if (hasSubmitted) bgStyle = isSelected ? "bg-blue-100 text-blue-900" : "bg-blue-50 text-blue-800";
-                      else if (isSelected) bgStyle = "bg-gray-200 text-gray-800";
-
-                      return (
-                        <button key={s?.id || Math.random()} onClick={() => setSelectedStudentId(s?.id)} className={`w-full text-left p-4 rounded-xl transition-all border flex items-center justify-between ${btnStyle} ${bgStyle}`}>
-                          <span className="font-bold text-lg">{s?.name || '이름없음'}</span>
-                          {hasSubmitted ? (
-                            <span className="text-xs bg-blue-500 text-white px-2 py-1 rounded-md font-bold shadow-sm">제출완료</span>
-                          ) : (
-                            <span className="text-xs bg-gray-300 text-gray-600 px-2 py-1 rounded-md font-bold">미제출</span>
-                          )}
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-
-              <div className={`w-full lg:w-2/3 bg-white border border-gray-200 rounded-2xl shadow-sm h-[75vh] lg:h-[800px] flex-col overflow-hidden relative ${selectedStudentId ? 'flex' : 'hidden lg:flex'}`}>
-                {!selectedStudentId ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 space-y-4 bg-white z-10">
-                    <span className="text-6xl animate-bounce">👈</span>
-                    <p className="font-bold text-xl text-gray-500">왼쪽 명단에서 학생을 선택해주세요.</p>
-                  </div>
-                ) : (
-                  (() => {
-                    const selectedStudent = students.find(s => String(s?.id) === String(selectedStudentId));
-                    const studentWritings = baseWritings
-                      .filter(w => String(w?.userId) === String(selectedStudentId))
-                      .filter(w => !typeFilter || w?.type === typeFilter)
-                      .slice()
-                      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-
-                    if (studentWritings.length === 0) {
-                      return (
-                        <div className="flex-1 flex flex-col items-center justify-center text-gray-400 bg-white">
-                          <button type="button" onClick={() => setSelectedStudentId(null)} className="lg:hidden text-sm font-bold text-gray-500 mb-4">← 학생 명단</button>
-                              <span className="text-5xl mb-4 grayscale">📝</span>
-                          <p className="font-bold text-lg text-gray-500">{selectedStudent?.name || '학생'}은(는) {rangeMode ? '이 기간에' : '아직'} 글을 제출하지 않았습니다.</p>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <>
-                        <div className="border-b border-gray-200 p-4 sm:p-6 bg-white z-20 flex-shrink-0 shadow-sm relative">
-                              <button type="button" onClick={() => setSelectedStudentId(null)} className="lg:hidden text-sm font-bold text-gray-500 mb-2">← 학생 명단</button>
-                          <h4 className="text-2xl font-black flex items-center gap-3 text-gray-800">
-                            <span className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-lg">{selectedStudent?.name ? selectedStudent.name[0] : '익'}</span>
-                            {selectedStudent?.name || '이름없음'} 학생의 글 모음
-                          </h4>
-                          <p className="text-sm text-gray-500 mt-2 font-bold ml-14">{rangeMode ? `${rangeStart} ~ ${rangeEnd} 동안 ` : ''}총 {studentWritings.length}편의 글을 작성했습니다.</p>
-                        </div>
-
-                        <div className="p-3 sm:p-6 flex-1 overflow-y-auto custom-scrollbar bg-gray-50 space-y-6 sm:space-y-8">
-                          {studentWritings.map((w, idx) => {
-                            const typeInfo = WRITING_TYPES[w?.type] || { icon: '📝', title: '기본 글쓰기' };
-                            const hasComment = w?.teacherComment && w.teacherComment.trim().length > 0;
-                            return (
-                              <div key={w?.id || idx} id={'w-' + w?.id} className="bg-white rounded-3xl p-4 sm:p-6 border border-gray-200 shadow-sm flex flex-col gap-5 hover:shadow-md transition-shadow">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className={`text-sm font-bold text-white px-4 py-2 rounded-full ${th.primary} shadow-sm`}>{typeInfo.icon} {typeInfo.title}</span>
-                                  {rangeMode && <span className="text-xs font-bold bg-gray-100 text-gray-500 px-3 py-1 rounded-full">{w?.date}</span>}
-                                  {hasComment && <span className="text-xs font-bold bg-indigo-100 text-indigo-600 px-3 py-1 rounded-full">💬 댓글완료</span>}
-                                  {w?.isPublic && <span className="text-xs font-bold bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full">🌏 담벼락 공개</span>}
-                                </div>
-
-                                {w?.type === 'geulttong' && (
-                                  <div className="p-4 rounded-xl bg-yellow-50 border border-yellow-200">
-                                    <p className="text-xs font-bold text-yellow-800 mb-1">💡 작성 당시 주제</p>
-                                    <p className="text-base font-bold text-gray-900 whitespace-pre-wrap">{w?.topic || teacherSettings?.topic || '주제 없음'}</p>
-                                  </div>
-                                )}
-
-                                {w?.feedback && typeof w.feedback === 'object' && (
-                                  <div className="p-5 rounded-2xl bg-purple-50 border border-purple-100">
-                                    <p className="text-sm font-black text-purple-800 mb-3 flex items-center gap-1">✨ AI 편집장 피드백 요약</p>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                      <div className="bg-white p-4 rounded-xl shadow-sm border border-purple-50 flex flex-col">
-                                        <span className="font-bold text-green-700 text-xs mb-1">👍 칭찬할 점</span>
-                                        <span className="text-sm text-gray-800">{w.feedback.strengths || ''}</span>
-                                      </div>
-                                      <div className="bg-white p-4 rounded-xl shadow-sm border border-purple-50 flex flex-col">
-                                        <span className="font-bold text-orange-700 text-xs mb-1">💡 보완할 점</span>
-                                        <span className="text-sm text-gray-800">{w.feedback.weaknesses || ''}</span>
-                                      </div>
-                                    </div>
-                                    {w.feedback.sentenceTip && w.feedback.sentenceTip.quote && <p className="text-xs text-gray-600 mt-2">✏️ AI가 고른 문장: "{w.feedback.sentenceTip.quote}" → {w.feedback.sentenceTip.question}</p>}
-                                  </div>
-                                )}
-
-                                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                                  <div className="flex flex-col h-full">
-                                    <p className="text-sm font-bold text-gray-500 mb-2 pl-1">📑 제출 초안</p>
-                                    <div className="flex-1 text-sm text-gray-600 bg-gray-100 p-5 rounded-2xl whitespace-pre-wrap border border-gray-200 leading-relaxed">{w?.originalDraft || '내용 없음'}</div>
-                                  </div>
-                                  <div className="flex flex-col h-full">
-                                    <p className="text-sm font-bold text-blue-700 mb-2 pl-1 flex items-center gap-1">✅ 피드백이 반영된 최종본</p>
-                                    <div className="flex-1 text-sm text-gray-900 bg-blue-50 border border-blue-200 p-5 rounded-2xl whitespace-pre-wrap shadow-inner leading-relaxed">{w?.final || '내용 없음'}</div>
-                                  </div>
-                                </div>
-
-                                <div className="pt-2 border-t border-gray-100">
-                                  <WritingCommentBox
-                                    writingId={w?.id}
-                                    initialComment={w?.teacherComment || ''}
-                                    callAPI={callAPI}
-                                    onSaved={(newComment) => handleWritingCommentSaved(w?.id, newComment)}
-                                  />
-                                  <StudentReplyView
-                                    reply={w?.studentReply || ''}
-                                    seen={w?.replySeen}
-                                    markAction="markWritingReplySeen"
-                                    markPayload={{ writingId: w?.id }}
-                                    callAPI={callAPI}
-                                    onSeen={() => markWritingReplySeenLocal(w?.id)}
-                                  />
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </>
-                    )
-                  })()
-                )}
-              </div>
-            </div>
+          <div className="animate-fade-in">
+            <WritingBoard students={students} allWritings={data?.writings || []} date={selectedDate} today={today} open={openW} setOpen={setOpenW}
+              th={th} teacherSettings={teacherSettings} CommentBox={WritingCommentBox} ReplyView={StudentReplyView} callAPI={callAPI}
+              onCommentSaved={handleWritingCommentSaved} onReplySeen={markWritingReplySeenLocal} />
           </div>
         )}
 
