@@ -199,6 +199,7 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
   const [type, setType] = useState('');          // '' = 모든 종류
+  const [typeOpen, setTypeOpen] = useState(false); // 종류 고르기 펼침
   const [who, setWho] = useState('all');         // all | missing | wait(댓글 기다림)
 
   // 알림에서 넘어오면 기간을 넓혀 그 글이 보이게
@@ -227,6 +228,14 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
     const s = w && students.find((x) => String(x.id) === String(w.userId));
     title = waitList.length ? <span>💬 <span className="hidden sm:inline">댓글 기다림 </span><span className="text-sm text-gray-400">{qi + 1}/{waitList.length}</span>{s ? ' · ' + s.name : ''}</span> : '💬 댓글 기다리는 글';
     nav = { prev: qi > 0 ? () => setOpen({ queue: true, i: qi - 1 }) : null, next: qi < waitList.length - 1 ? () => setOpen({ queue: true, i: qi + 1 }) : null };
+  } else if (open && open.byType) {
+    // 📚 이 종류 모아 읽기: 고른 종류의 글을 학생 순서대로 한 편씩
+    const list = students.flatMap((x) => of(x.id, type).slice().reverse());
+    const i = Math.min(open.i || 0, Math.max(0, list.length - 1)), w = list[i];
+    shown = w ? [w] : [];
+    const s = w && students.find((x) => String(x.id) === String(w.userId)), t = WRITING_TYPES[type] || {};
+    title = <span>{t.icon} <span className="hidden sm:inline">{t.title} </span><span className="text-sm text-gray-400">{list.length ? (i + 1) + '/' + list.length : ''}</span>{s ? ' · ' + s.name : ''}</span>;
+    nav = { prev: i > 0 ? () => setOpen({ byType: true, i: i - 1 }) : null, next: i < list.length - 1 ? () => setOpen({ byType: true, i: i + 1 }) : null };
   } else if (open && open.sid != null) {
     const s = students.find((x) => String(x.id) === String(open.sid));
     const all = allWritings.filter((w) => String(w.userId) === String(open.sid));
@@ -241,6 +250,7 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
   const sel = 'p-2 rounded-xl border-2 border-gray-200 font-bold text-gray-700 bg-white text-sm focus:outline-none';
 
   const tcount = (tid) => new Set(allWritings.filter((w) => w?.date >= a && w?.date <= b && w.type === tid).map((w) => String(w.userId))).size;
+  const allDoneN = new Set(allWritings.filter((w) => w?.date >= a && w?.date <= b).map((w) => String(w.userId))).size;
   const typesHere = TYPES.filter((t) => tcount(t.id) > 0 || t.id === type);
   return (
     <div>
@@ -271,16 +281,38 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
 
       {/* 제출 비율 막대 + 종류 거르기 (마음 화면과 같은 모양) */}
       <p className="text-sm font-bold text-gray-500 mt-4 mb-2">
-        {multi ? `${a} ~ ${b}` : a} · 제출 <b className="text-blue-600 text-lg">{doneIds.size}</b>/{students.length}명 · 글 {ws.length}편
+        {multi ? `${a} ~ ${b}` : a}{type ? ` · ${WRITING_TYPES[type]?.icon} ${WRITING_TYPES[type]?.title}` : ''} · 제출 <b className="text-blue-600 text-lg">{doneIds.size}</b>/{students.length}명 · 글 {ws.length}편
       </p>
       <div className="flex h-4 rounded-full overflow-hidden bg-gray-200 mb-3" aria-hidden="true">
         <div className="bg-blue-400" style={{ width: (doneIds.size / Math.max(1, students.length) * 100) + '%' }} />
       </div>
-      <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
-        <Seg on={!type} onClick={() => setType('')}>모든 종류</Seg>
-        {typesHere.map((t) => <Seg key={t.id} on={type === t.id} onClick={() => setType(type === t.id ? '' : t.id)}>{t.icon} {t.title} {tcount(t.id)}</Seg>)}
-        {!typesHere.length && <span className="text-sm font-bold text-gray-400 py-2">{multi ? '이 기간에' : '이날'} 낸 글이 아직 없어요.</span>}
+      {/* 종류: [모든 종류 ▾] 를 누르면 안에서 세부 종류를 고름 (0편인 종류도 고를 수 있음) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setTypeOpen(!typeOpen)} aria-expanded={typeOpen}
+          className={`px-4 py-2 rounded-full text-sm font-black border-2 whitespace-nowrap ${type ? 'border-gray-800 bg-gray-800 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'}`}>
+          {type ? `${WRITING_TYPES[type]?.icon} ${WRITING_TYPES[type]?.title} ${tcount(type)}/${students.length}` : '📚 모든 종류'} {typeOpen ? '▴' : '▾'}
+        </button>
+        {type && <button type="button" onClick={() => setType('')} className="px-3 py-2 rounded-full text-sm font-bold text-gray-500 bg-gray-100 hover:bg-gray-200">✕ 모든 종류로</button>}
+        {type && <button type="button" disabled={!tcount(type)} onClick={() => setOpen({ byType: true, i: 0 })}
+          className={`px-4 py-2 rounded-full text-sm font-black whitespace-nowrap ${tcount(type) ? `${th.primary} text-white shadow` : 'bg-gray-100 text-gray-400'}`}>📖 이 종류 글 모아 읽기 ▶</button>}
+        {!type && !typeOpen && typesHere.map((t) => <span key={t.id} className="text-sm font-bold text-gray-500 whitespace-nowrap">{t.icon} {tcount(t.id)}</span>)}
       </div>
+      {typeOpen && (
+        <div className="mt-2 p-2 rounded-2xl bg-gray-50 border border-gray-200 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+          <button type="button" onClick={() => { setType(''); setTypeOpen(false); }}
+            className={`px-3 py-2 rounded-xl text-sm font-bold border-2 text-left whitespace-nowrap ${!type ? 'border-gray-800 bg-white' : 'border-transparent bg-white hover:border-gray-300'}`}>📚 모든 종류<span className="block text-xs text-gray-400">{allDoneN}/{students.length}명</span></button>
+          {TYPES.map((t) => {
+            const n = tcount(t.id);
+            return (
+              <button key={t.id} type="button" onClick={() => { setType(t.id); setTypeOpen(false); }}
+                className={`px-3 py-2 rounded-xl text-sm font-bold border-2 text-left whitespace-nowrap ${type === t.id ? 'border-gray-800 bg-white' : 'border-transparent bg-white hover:border-gray-300'} ${n ? 'text-gray-800' : 'text-gray-400'}`}>
+                {t.icon} {t.title}<span className="block text-xs text-gray-400">{n}/{students.length}명</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!typesHere.length && !type && <p className="text-sm font-bold text-gray-400 mt-2">{multi ? '이 기간에' : '이날'} 낸 글이 아직 없어요.</p>}
 
       {/* 학생 카드 격자: 카드마다 낸 글 종류를 아이콘으로 */}
       {students.length === 0 ? <p className="text-center text-gray-400 py-12 font-bold">아직 학생이 없어요.</p> : (
@@ -321,7 +353,7 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
 
       <Drawer wide open={!!open} onClose={() => setOpen(null)} nav={nav} title={title}>
         {open && open.queue && !waitList.length && <div className="text-center py-16"><div className="text-5xl mb-3">🎉</div><p className="font-black text-gray-700">이 기간 글에 댓글을 모두 달았어요!</p></div>}
-        {open && !open.queue && !shown.length && <p className="text-center text-gray-400 py-16 font-bold">{multi ? '이 기간에' : '이날'} 낸 글이 없어요.</p>}
+        {open && !open.queue && !open.byType && !shown.length && <p className="text-center text-gray-400 py-16 font-bold">{multi ? '이 기간에' : '이날'} 낸 글이 없어요.</p>}
         <div className="space-y-4">{shown.map(card)}</div>
         {open && open.queue && waitList.length > 0 && <p className="text-xs text-gray-400 font-bold mt-3 text-center">댓글을 저장하면 다음 글이 바로 나와요.<span className="hidden lg:inline"> (← → 키로도 넘겨요)</span></p>}
       </Drawer>

@@ -253,6 +253,16 @@ async def main():
         await te.wait_for_timeout(700)
         await te.screenshot(path=f'{SHOTS}/t-writings-queue.png')
         await te.get_by_role('button', name='닫기').click()
+        # 📚 종류별: 모든 종류 ▾ → 글똥누기 → 이 종류 글 모아 읽기
+        await te.get_by_role('button', name='📚 모든 종류 ▾').click()
+        await te.screenshot(path=f'{SHOTS}/t-writings-types.png', full_page=True)
+        await te.locator('button:has-text("글똥누기1/3명")').click()
+        await te.get_by_role('button', name='📖 이 종류 글 모아 읽기 ▶').click()
+        await te.get_by_text('겨울 방학에 하고 싶은 일').first.wait_for()
+        await te.wait_for_timeout(500)
+        await te.screenshot(path=f'{SHOTS}/t-writings-bytype.png')
+        await te.get_by_role('button', name='닫기').click()
+        await te.get_by_role('button', name='✕ 모든 종류로').click()
         await te.get_by_role('button', name='김하늘 글똥누기').click()   # 카드의 종류 아이콘 → 그 글
         await te.get_by_text('겨울 방학에 하고 싶은 일').first.wait_for()
         await te.get_by_role('button', name='닫기').click()
