@@ -25,7 +25,7 @@ function MoodCheckIn({ userId, today, onComplete, th }) {
   };
 
   const handleSubmit = async () => {
-    if (!reason.trim()) return alert("이유를 조금이라도 적어야 마음을 전송할 수 있어!");
+    if (!reason.trim()) return;   // 단추가 이미 잠겨 있음 (브라우저 알림창은 쓰지 않는다)
     if (isSubmitting) return;
     setIsSubmitting(true);
     await onComplete({ userId, date: today, category, emotion, intensity, reason });

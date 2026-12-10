@@ -57,6 +57,8 @@ function App() {
     if (view !== 'studentMenu') goStudentMenu();
     focusEl('mood-comment-card');
   };
+  const [classCfg, setClassCfg] = useState(null);       // 🆕 반 설정(config): 어휘·독해 강제 여부, 오늘의 글
+  const classCfgRef = useRef(null);
   const [forcedStep, setForcedStep] = useState(false); // 🆕 감정체크 후 어휘→독해 강제 진행 모드
   
   const getLocalToday = () => fmtDate(new Date());
@@ -113,7 +115,9 @@ function App() {
   };
 
   // 🆕 감정체크 등을 마친 뒤, 이미 알고 있는 어휘/독해 완료 여부로 다음 화면을 결정 (API 재호출 없음)
-  const routeFromStatus = (vocabStatus, readingStatus) => {
+  // 🆕 선생님 설정 '어휘·독해 강제'(config/forceStudy)가 꺼져 있으면 바로 메뉴로 — 메뉴의 '오늘 할 일'이 안 한 것을 알려 준다
+  const routeFromStatus = (vocabStatus, readingStatus, cfg) => {
+    if (((cfg || classCfgRef.current) || {}).forceStudy === false) { goStudentMenu(); return; }
     if (!(vocabStatus && vocabStatus.completed)) {
       setForcedStep(true);
       setView('vocab');
@@ -136,6 +140,7 @@ function App() {
     const bundle = await callAPI('getLoginBundle', { userId: uid, date: today });
     if (bundle) {
       if (bundle.settings) setTeacherSettings(bundle.settings);
+      if (bundle.config) { classCfgRef.current = bundle.config; setClassCfg(bundle.config); }
       const status = bundle.status;
 
       if (status && status.hasMood) {
@@ -143,7 +148,7 @@ function App() {
         setTodayMoodCommentSeen(status.moodCommentSeen !== false);
         setTodayMoodStudentReply(status.moodStudentReply || '');
         setTodayMoodCommentAt(status.moodCommentAt || '');
-        routeFromStatus(bundle.vocabStatus, bundle.readingStatus);
+        routeFromStatus(bundle.vocabStatus, bundle.readingStatus, bundle.config);
       } else {
         setTodayMoodComment('');
         setTodayMoodCommentSeen(true);
@@ -275,6 +280,7 @@ function App() {
      setView('studentMenu');
      const setRes = await callAPI('getSettings', {});
      if (setRes) setTeacherSettings(setRes);
+     runAction('getConfig').then((c) => { if (c) { classCfgRef.current = c; setClassCfg(c); } }).catch(() => {});
   };
 
   // 🆕 감정체크 완료 후: 오늘 어휘 → 독해가 안 끝났으면 순서대로 강제 이동, 다 됐으면 학생 메뉴로
@@ -391,6 +397,8 @@ function App() {
             onOpenMoodDetail={(d) => { setMoodDetailDate(d); setView('moodDetail'); }}
             onOpenSurvey={(sv) => { setOpenSurvey(sv); setView('survey'); }}
             onOpenWall={(wid) => { setWallFocus(wid || null); setView('wall'); }}
+            classCfg={classCfg}
+            teacherSettings={teacherSettings}
             th={th}
           />
         )}

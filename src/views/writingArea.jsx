@@ -7,10 +7,11 @@ import { useState, useEffect, useMemo } from 'react';
 import { WRITING_TYPES } from '../lib/constants.js';
 import { SCAFFOLDS } from '../lib/scaffold.js';
 import { splitSentences, splitParagraphs } from '../lib/sentence.js';
+import { shortMsg, reviseMsg } from '../lib/diff.js';
 import { ModelPeek, ParagraphEditor, SentenceHints, SentenceTip, GeulttongHelp } from '../components/writingKit.jsx';
 
 const STEPS = [['plan', '1단계: 생각 꺼내기', 'bg-yellow-100 text-yellow-800'], ['compose', '2단계: 문단 쓰기', 'bg-blue-100 text-blue-800'],
-  ['polish', '3단계: 스스로 점검', 'bg-teal-100 text-teal-800'], ['draft', '4단계: 한 편으로 다듬기', 'bg-purple-100 text-purple-800'],
+  ['polish', '3단계: 중심 문장 찾기', 'bg-teal-100 text-teal-800'], ['draft', '4단계: 한 편으로 다듬기', 'bg-purple-100 text-purple-800'],
   ['revising', '5단계: 고쳐 쓰기', 'bg-green-100 text-green-800']];
 
 function store(key, val) {
@@ -31,7 +32,9 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
   const [notes, setNotes] = useState((saved && saved.notes) || {});
   const [paras, setParas] = useState((saved && saved.paras) || {});
   const [active, setActive] = useState(0);
-  const [checkedItems, setCheckedItems] = useState({});
+  const [corePick, setCorePick] = useState({});   // 문단마다 내가 고른 중심 문장 번호
+  const [warn, setWarn] = useState('');           // 화면 안 안내 (alert 대신)
+  const say = (m) => { setWarn(m); setTimeout(() => setWarn((w) => (w === m ? '' : w)), 5000); };
   const [draftText, setDraftText] = useState((saved && saved.draftText) || '');
   const [currentText, setCurrentText] = useState((saved && saved.currentText) || '');
   const [feedback, setFeedback] = useState((saved && saved.feedback) || null);
@@ -39,9 +42,12 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isGeulttong = type === 'geulttong';
-  const isRevised = feedback !== null && currentText.trim() !== draftText.trim() && currentText.trim().length > 0;
+  const tooShort = shortMsg(type, currentText);                                   // 분량이 모자라면 안내 글
+  const notRevised = feedback ? reviseMsg(draftText, currentText, feedback.sentenceTip) : '';   // 피드백 뒤 정말 고쳤는지
+  const isRevised = feedback !== null && !notRevised && !tooShort;
   const checklist = (sc && sc.checklist) || [];
-  const allChecked = checklist.length === 0 || checklist.every((_, idx) => checkedItems[idx]);
+  const allPicked = !sc || sc.sections.every((s) => corePick[s.id] != null);
+  useEffect(() => { setWarn(''); }, [step]);
 
   /* 쓰던 글 자동 저장 */
   useEffect(() => { store(saveKey, { step, notes, paras, currentText, draftText, feedback }); }, [step, notes, paras, currentText, draftText, feedback]);
@@ -50,12 +56,13 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
 
   const goCompose = () => {
     const empty = sc.sections.filter((s) => !(notes[s.id] || '').trim()).length;
-    if (empty) return alert('칸마다 떠오르는 생각을 낱말로라도 적어볼까?');
+    if (empty) return say('칸마다 떠오르는 생각을 낱말로라도 적어볼까?');
     setActive(0); setStep('compose');
   };
   const goPolish = () => {
     const thin = sc.sections.filter((s) => splitSentences(paras[s.id]).length === 0);
-    if (thin.length) return alert('"' + thin[0].label + '" 문단이 비어 있어. 한 문장이라도 써 볼까?');
+    if (thin.length) return say('"' + thin[0].label + '" 문단이 비어 있어. 한 문장이라도 써 볼까?');
+    setCorePick({});
     setStep('polish');
   };
   const mergeToDraft = () => {
@@ -64,7 +71,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
   };
 
   const handleGetFeedback = async () => {
-    if (currentText.trim().length < 10) return alert('최소 10글자는 써보자!');
+    if (tooShort) return say(tooShort);
     if (isGenerating) return;
     setIsGenerating(true);
     setDraftText(currentText);
@@ -75,6 +82,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
   const [publish, setPublish] = useState(false);   // 🆕 담벼락 공개 (기본 비공개)
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    if (tooShort) return say(tooShort);
     setIsSubmitting(true);
     await onComplete({ userId, date: today, type, originalDraft: draftText || currentText, final: currentText, feedback, topic: isGeulttong ? teacherSettings.topic : '', publish });
     store(saveKey, null);
@@ -94,6 +102,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
           {stepInfo && <span className={`ml-auto text-sm font-bold px-3 py-1 rounded-full ${stepInfo[2]}`}>{stepInfo[1]}</span>}
         </div>
 
+        {(step === 'plan' || isGeulttong) ? (
         <div className="p-5 rounded-2xl bg-gray-50 border border-gray-100 mb-6 flex flex-col gap-3">
           <div className="flex gap-2 items-start">
             <div className="mt-1 text-xl">💡</div>
@@ -111,6 +120,12 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
             </div>
           )}
         </div>
+        ) : (
+        <details className="mb-4 text-sm text-gray-500">
+          <summary className="font-bold cursor-pointer select-none">💡 글쓰기 꿀팁 다시 보기</summary>
+          <p className="mt-2 p-3 rounded-xl bg-gray-50 leading-relaxed">{writingInfo.tip}</p>
+        </details>
+        )}
 
         {/* 1단계: 생각 꺼내기 — 질문을 보고 낱말·짧은 말로 */}
         {step === 'plan' && sc && (
@@ -120,9 +135,9 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
               <div key={s.id} className="p-4 rounded-2xl border-2 border-gray-100">
                 <p className="font-bold text-gray-800 mb-1">{i + 1}문단 · {s.label}</p>
                 <ul className="text-sm text-gray-600 mb-2 space-y-0.5">{s.questions.map((q) => <li key={q}>• {q}</li>)}</ul>
-                <input type="text" value={notes[s.id] || ''} onChange={(e) => setNotes({ ...notes, [s.id]: e.target.value })}
+                <textarea rows={2} value={notes[s.id] || ''} onChange={(e) => setNotes({ ...notes, [s.id]: e.target.value })}
                   placeholder="떠오르는 생각을 적어 봐"
-                  className={`w-full p-3 rounded-xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30`} />
+                  className={`w-full p-3 rounded-xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 resize-y leading-relaxed`} />
               </div>
             ))}
             <ModelPeek model={sc.model} />
@@ -153,36 +168,39 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
           </div>
         )}
 
-        {/* 3단계: 스스로 점검 — 글 전체를 읽으며 */}
+        {/* 3단계: 중심 문장 찾기 — 체크만 하고 넘어가지 않게, 내 글에서 직접 찾는다 */}
         {step === 'polish' && sc && (
           <div className="flex flex-col gap-6">
             <button type="button" onClick={() => setStep('compose')} className="text-sm font-bold text-gray-400 hover:underline self-start">← 문단 다시 고치기</button>
             <div>
-              <p className="font-bold text-gray-700 mb-3">📖 내 글을 처음부터 <b>소리 내어</b> 읽어 봐. 숨이 차거나 어색한 곳이 고칠 곳이야.</p>
-              <div className="p-5 rounded-2xl bg-white border-2 border-gray-100 space-y-4 leading-8 text-gray-800">
-                {sc.sections.map((s, i) => (
-                  <div key={s.id}>
-                    <p className="whitespace-pre-wrap">{(paras[s.id] || '').trim()}</p>
-                    <SentenceHints text={paras[s.id]} />
-                  </div>
-                ))}
+              <p className="font-bold text-gray-700 mb-1">📖 내 글을 처음부터 <b>소리 내어</b> 읽어 봐.</p>
+              <p className="font-bold text-gray-700 mb-3">그리고 문단마다 <span className="px-1 rounded bg-yellow-100 border-b-2 border-yellow-400">중심 문장</span>을 하나씩 눌러서 찾아 줘.</p>
+              <div className="p-5 rounded-2xl bg-white border-2 border-gray-100 space-y-5 leading-9 text-gray-800">
+                {sc.sections.map((s, i) => {
+                  const ss = splitSentences(paras[s.id]);
+                  return (
+                    <div key={s.id} data-para={i}>
+                      <p className="text-xs font-bold text-gray-400 mb-1">{i + 1}문단 · {s.label} {corePick[s.id] != null ? <span className="text-green-600">✓ 찾았어</span> : <span className="text-amber-600">중심 문장을 눌러 줘</span>}</p>
+                      <p>
+                        {ss.map((t, j) => (
+                          <button type="button" key={j} data-sent={j} onClick={() => setCorePick((p) => ({ ...p, [s.id]: j }))}
+                            className={`text-left rounded px-1 mr-1 transition-colors ${corePick[s.id] === j ? 'bg-yellow-100 border-b-2 border-yellow-400 font-bold' : 'hover:bg-gray-100'}`}>{t}</button>
+                        ))}
+                      </p>
+                      <SentenceHints text={paras[s.id]} />
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-100">
-              <p className="font-bold text-indigo-900 mb-3">✅ 스스로 점검해 보기</p>
-              <div className="flex flex-col gap-2">
-                {checklist.map((c, idx) => (
-                  <label key={idx} className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-white transition-all">
-                    <input type="checkbox" checked={!!checkedItems[idx]} onChange={() => setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))} className="w-4 h-4 flex-shrink-0" />
-                    <span className="text-sm text-indigo-900 font-medium">{c}</span>
-                  </label>
-                ))}
-              </div>
+              <p className="font-bold text-indigo-900 mb-2">🔍 읽으면서 살펴볼 것</p>
+              <ul className="text-sm text-indigo-900 font-medium space-y-1">{checklist.map((c, idx) => <li key={idx}>• {c}</li>)}</ul>
               <p className="text-xs text-indigo-500 mt-2">아니라고 생각되는 게 있으면 "← 문단 다시 고치기"로 돌아가서 고쳐 봐.</p>
             </div>
             <div className="flex justify-end">
-              <button disabled={!allChecked} onClick={mergeToDraft} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${!allChecked ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-800 hover:bg-gray-900 hover:scale-105'}`}>
-                {!allChecked ? '점검표를 모두 확인해줘' : '📑 한 편의 글로 모으기'}
+              <button disabled={!allPicked} onClick={mergeToDraft} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${!allPicked ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-800 hover:bg-gray-900 hover:scale-105'}`}>
+                {!allPicked ? '문단마다 중심 문장을 찾아 줘' : '📑 한 편의 글로 모으기'}
               </button>
             </div>
           </div>
@@ -201,16 +219,21 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
             </div>
             {step === 'revising' && feedback && (
               <div className="flex-1 max-w-sm flex flex-col gap-3 p-5 rounded-2xl bg-indigo-50 border border-indigo-100 shadow-inner overflow-y-auto max-h-[32rem] lg:max-h-full">
-                <h3 className="font-bold text-indigo-900 border-b border-indigo-200 pb-2">✨ AI 편집장의 꼼꼼 피드백</h3>
+                <h3 className="font-bold text-indigo-900 border-b border-indigo-200 pb-2">✨ AI 편집장이 읽어 봤어</h3>
                 <div className="p-3 rounded-xl bg-green-100 bg-opacity-50"><p className="text-xs font-bold text-green-700 mb-1">이런 점이 참 좋아!</p><p className="text-sm text-gray-800">{feedback.strengths}</p></div>
-                <div className="p-3 rounded-xl bg-orange-100 bg-opacity-50"><p className="text-xs font-bold text-orange-700 mb-1">이 부분을 고쳐볼까?</p><p className="text-sm text-gray-800">{feedback.weaknesses}</p></div>
                 <SentenceTip tip={feedback.sentenceTip} />
                 <div className="p-3 rounded-xl bg-purple-100 bg-opacity-50"><p className="text-xs font-bold text-purple-700 mb-1">편집장의 호기심 질문!</p><p className="text-sm text-gray-800">{feedback.questions}</p></div>
-                <div className="mt-auto pt-4 border-t border-indigo-200"><p className="text-xs font-bold text-indigo-800 mb-1">👉 수정 가이드라인</p><p className="text-sm text-indigo-900 bg-white p-3 rounded-xl shadow-sm">{feedback.guidelines}</p></div>
+                <details className="text-sm">
+                  <summary className="font-bold text-indigo-500 cursor-pointer select-none">더 고쳐 보고 싶다면 ▾</summary>
+                  <div className="mt-2 p-3 rounded-xl bg-orange-100 bg-opacity-50"><p className="text-xs font-bold text-orange-700 mb-1">이 부분을 고쳐볼까?</p><p className="text-sm text-gray-800">{feedback.weaknesses}</p></div>
+                  <div className="mt-2 p-3 rounded-xl bg-white"><p className="text-xs font-bold text-indigo-800 mb-1">👉 이렇게 해 봐</p><p className="text-sm text-indigo-900">{feedback.guidelines}</p></div>
+                </details>
               </div>
             )}
           </div>
         )}
+
+        {warn && <p role="status" className="mt-4 text-sm font-bold text-red-600 bg-red-50 border border-red-200 px-4 py-2 rounded-xl">{warn}</p>}
 
         {step === 'draft' && (
           <div className="mt-8 flex flex-col items-end gap-3">
@@ -218,6 +241,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
               <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="w-4 h-4" />
               🌏 담벼락에 공개하기 <span className="font-normal text-gray-400">(안 고르면 선생님과 나만 봐)</span>
             </label>
+            {tooShort && currentText.trim() && <p className="text-sm text-amber-700 font-bold bg-amber-50 px-3 py-1 rounded-lg">{tooShort}</p>}
             <button disabled={isGenerating} onClick={handleGetFeedback} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg flex items-center gap-2 transition-transform ${isGenerating ? 'bg-gray-400 cursor-not-allowed' : `hover:scale-105 ${th.primary}`}`}>
               {isGenerating ? 'AI가 읽고 있어요...' : '✨ AI 피드백 받기'}
             </button>
@@ -232,7 +256,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
               <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="w-4 h-4" />
               🌏 담벼락에 공개하기 <span className="font-normal text-gray-400">(안 고르면 선생님과 나만 봐)</span>
             </label>
-            {!isRevised && <p className="text-sm text-red-500 font-bold bg-red-50 px-3 py-1 rounded-lg">앗! 글을 조금이라도 수정해야 최종 제출이 가능해!</p>}
+            {!isRevised && <p className="text-sm text-red-500 font-bold bg-red-50 px-3 py-1 rounded-lg">{tooShort || notRevised}</p>}
             <button disabled={!isRevised || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!isRevised || isSubmitting) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
               {isSubmitting ? '제출 중...' : '✅ 최종 제출하기'}
             </button>

@@ -8,6 +8,7 @@ import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABE
 function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue }) {
   const [phase, setPhase] = useState('loading'); // loading | cards | quiz | result
   const [words, setWords] = useState([]);
+  const [review, setReview] = useState([]);   // 🆕 복습 문제 (전에 배운 낱말, 뜻은 안 보여 줌)
   const [revealed, setRevealed] = useState({});
   const [answers, setAnswers] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -24,7 +25,8 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
       }
       const content = await callAPI('getDailyVocab', { date: today });
       if (content) {
-        setWords(content.words);
+        setWords(listOf(content.words));
+        setReview(listOf(content.review));
         setLv(content.lv || '');
         setPhase('cards');
       }
@@ -33,12 +35,13 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
 
   const toggleReveal = (idx) => setRevealed(prev => ({ ...prev, [idx]: !prev[idx] }));
 
-  const allAnswered = words.length > 0 && words.every((_, idx) => answers[idx] !== undefined);
+  const items = words.concat(review.map((r) => ({ ...r, isReview: true })));   // 새 낱말 5문제 + 복습 문제
+  const allAnswered = items.length > 0 && items.every((_, idx) => answers[idx] !== undefined);
 
   const handleSubmit = async () => {
     if (!allAnswered || isSubmitting) return;
     setIsSubmitting(true);
-    const answerArray = words.map((_, idx) => answers[idx]);
+    const answerArray = items.map((_, idx) => answers[idx]);
     const res = await callAPI('submitVocabQuiz', { userId, date: today, answers: answerArray, lv });
     setIsSubmitting(false);
     if (res) {
@@ -103,10 +106,11 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
       {phase === 'quiz' && (
         <div>
           <h2 className="text-2xl font-bold mb-2">✏️ 어휘 퀴즈</h2>
-          <p className="text-gray-500 mb-6">{words.length}문제 모두 골라야 제출할 수 있어!</p>
+          <p className="text-gray-500 mb-6">{items.length}문제 모두 골라야 제출할 수 있어!{review.length > 0 && ' 마지막 ' + review.length + '문제는 전에 배운 낱말 복습이야.'}</p>
           <div className="space-y-6">
-            {words.map((w, idx) => (
-              <div key={idx} className={`p-6 rounded-3xl shadow-md ${th.card}`}>
+            {items.map((w, idx) => (
+              <div key={idx} className={`p-6 rounded-3xl shadow-md ${th.card}`} data-review={w.isReview ? '1' : '0'}>
+                {w.isReview && <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full mb-2 bg-amber-100 text-amber-700">🔁 복습 · 전에 배운 낱말 "{w.word}"</span>}
                 <p className="font-bold text-gray-800 mb-4">{idx + 1}. {w.quiz.question}</p>
                 <div className="flex flex-col gap-2">
                   {w.quiz.options.map((opt, optIdx) => (
@@ -123,7 +127,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
             ))}
           </div>
           <div className="mt-8 flex justify-end">
-            <button disabled={!allAnswered || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!allAnswered || isSubmitting) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
+            <button disabled={!allAnswered || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!allAnswered || isSubmitting || (typeof sumOk !== 'undefined' && !sumOk)) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
               {isSubmitting ? '채점 중...' : '✅ 채점하기'}
             </button>
           </div>
@@ -140,9 +144,9 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
           <div className="space-y-4">
             {result.results.map((r, idx) => (
               <div key={idx} className={`p-5 rounded-2xl border-2 ${r.isCorrect ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
-                <p className="font-bold text-gray-800 mb-1">{idx + 1}. {r.word} — {r.isCorrect ? '✅ 정답' : '❌ 오답'}</p>
+                <p className="font-bold text-gray-800 mb-1">{idx + 1}. {r.word} — {r.isCorrect ? '✅ 정답' : '❌ 오답'}{r.review && <span className="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">🔁 복습</span>}</p>
                 <p className="text-sm text-gray-600 mb-2">{r.meaning}</p>
-                <p className="text-sm text-gray-500 italic mb-2">"{r.example}"</p>
+                {r.example && <p className="text-sm text-gray-500 italic mb-2">"{r.example}"</p>}
                 <p className="text-sm text-gray-700 font-bold">{r.question}</p>
                 <p className="text-sm text-green-700 mt-1">정답: {r.options[r.answerIndex]}</p>
                 {!r.isCorrect && r.studentAnswer !== undefined && (
@@ -198,6 +202,8 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
   const [answers, setAnswers] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [summary, setSummary] = useState('');   // 🆕 한 문장 요약 (채점 안 함, 선생님만 봄)
+  const sumOk = summary.replace(/\s/g, '').length >= 8;
 
   useEffect(() => {
     (async () => {
@@ -218,10 +224,10 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
   const allAnswered = content && content.questions.every((_, idx) => answers[idx] !== undefined);
 
   const handleSubmit = async () => {
-    if (!allAnswered || isSubmitting) return;
+    if (!allAnswered || !sumOk || isSubmitting) return;
     setIsSubmitting(true);
     const answerArray = content.questions.map((_, idx) => answers[idx]);
-    const res = await callAPI('submitReadingQuiz', { userId, date: today, answers: answerArray, lv: content.lv });
+    const res = await callAPI('submitReadingQuiz', { userId, date: today, answers: answerArray, lv: content.lv, summary: summary.trim() });
     setIsSubmitting(false);
     if (res) {
       setResult(res);
@@ -274,8 +280,15 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
                   </div>
                 </div>
               ))}
-              <div className="flex justify-end">
-                <button disabled={!allAnswered || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!allAnswered || isSubmitting) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
+              <div className={`p-6 rounded-3xl shadow-md ${th.card}`}>
+                <p className="font-bold text-gray-800 mb-1">✍️ 이 글은 무엇에 대한 글이야? 한 문장으로 줄여 써 봐.</p>
+                <p className="text-xs text-gray-500 mb-3">점수에는 들어가지 않아. 선생님만 읽어 보셔.</p>
+                <textarea data-summary value={summary} onChange={(e) => setSummary(e.target.value.slice(0, 200))} rows={2} placeholder="이 글은 …에 대한 글이다."
+                  className={`w-full p-3 rounded-xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 resize-none`} />
+              </div>
+              <div className="flex justify-end items-center gap-3">
+                {allAnswered && !sumOk && <span className="text-sm font-bold text-amber-700">한 문장 요약도 써 줘!</span>}
+                <button disabled={!allAnswered || !sumOk || isSubmitting} onClick={handleSubmit} className={`px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg transition-all ${(!allAnswered || isSubmitting || (typeof sumOk !== 'undefined' && !sumOk)) ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-500 hover:bg-green-600 hover:scale-105'}`}>
                   {isSubmitting ? '채점 중...' : '✅ 채점하기'}
                 </button>
               </div>
@@ -295,6 +308,7 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
             <div className={`p-6 rounded-3xl shadow-md ${th.card} lg:sticky lg:top-4`}>
               <h3 className="text-xl font-bold mb-3 text-gray-800">{result.title}</h3>
               <Passage content={result} />
+              {result.summary && <p className="mt-4 text-sm bg-gray-50 border border-gray-200 rounded-xl p-3"><b className="text-gray-500">내가 줄여 쓴 한 문장</b><br />{result.summary}</p>}
             </div>
             <div className="space-y-4">
               {listOf(result.results).map((r, idx) => (

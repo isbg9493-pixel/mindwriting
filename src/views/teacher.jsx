@@ -7,9 +7,10 @@ import { buildYearZip, downloadBlob } from '../lib/yearExport.js';
 import { focusEl } from '../lib/focus.js';
 import { TopicMaker } from './topicMaker.jsx';
 import { SurveyAdmin } from './surveyAdmin.jsx';
-import { StudyAdmin, GradeSetting } from './studyAdmin.jsx';
+import { StudyAdmin, GradeSetting, FlowSetting } from './studyAdmin.jsx';
 import { WallView } from './wall.jsx';
 import { MklSetting } from '../components/mklLink.jsx';
+import { PresetChips } from '../components/presets.jsx';
 import { MoodBoard, WritingBoard } from './teacherBoards.jsx';
 
 /* 🆕 학년도 관리: 새 학년도 만들기, 학생 로그인 학년도 정하기 (Firebase 판에서 추가) */
@@ -142,6 +143,7 @@ function MoodCommentBox({ studentId, date, initialComment, callAPI, onSaved, th 
         placeholder="이 학생에게만 보이는 따뜻한 댓글을 남겨보세요"
         className="w-full p-2 text-xs rounded-lg border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none h-16"
       />
+      <PresetChips kind="mood" text={text} onPick={(p) => setText((t) => (t.trim() ? t.replace(/\s+$/, '') + ' ' + p : p))} />
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={() => { setEditing(false); setText(initialComment || ''); }} className="text-xs font-bold text-gray-400 px-2">취소</button>
         <button type="button" disabled={saving} onClick={handleSave} className={`text-xs font-bold px-3 py-1 rounded-lg text-white ${saving ? 'bg-gray-400' : 'bg-indigo-500 hover:bg-indigo-600'}`}>
@@ -197,6 +199,7 @@ function WritingCommentBox({ writingId, initialComment, callAPI, onSaved }) {
         placeholder="학생에게 남길 댓글을 적어주세요 (학생 본인에게 열람 화면에 표시됩니다)"
         className="w-full p-3 text-sm rounded-xl border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none h-20"
       />
+      <PresetChips kind="writing" text={text} onPick={(p) => setText((t) => (t.trim() ? t.replace(/\s+$/, '') + ' ' + p : p))} />
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={() => { setEditing(false); setText(initialComment || ''); }} className="text-xs font-bold text-gray-400 px-2">취소</button>
         <button type="button" disabled={saving} onClick={handleSave} className={`text-xs font-bold px-4 py-2 rounded-lg text-white ${saving ? 'bg-gray-400' : 'bg-indigo-500 hover:bg-indigo-600'}`}>
@@ -347,6 +350,18 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
         at: formatDateTime(w.replyAt) || w.date,
         seen: w.replySeen,
         sortKey: w.replyAt || w.date,
+        onClick: () => goWriting(w)
+      });
+    });
+    /* 🆕 댓글을 받고 다시 쓴 글 */
+    (data.writings || []).filter(w => w.rev).forEach(w => {
+      items.push({
+        key: 'rev-' + w.id + '-' + (w.rev.n || 1),
+        label: `🌱 ${studentsMap[String(w.userId)] || '학생'} · [${WRITING_TYPES[w.type]?.title || '글'}] 다시 쓴 글`,
+        preview: w.rev.text,
+        at: formatDateTime(w.rev.at) || w.date,
+        seen: w.revSeen !== false,
+        sortKey: w.rev.at || w.date,
         onClick: () => goWriting(w)
       });
     });
@@ -559,7 +574,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
             </div>
 
             {moodViewMode === 'daily' ? (
-              <MoodBoard students={students} logs={moodLogsToday} date={selectedDate} openId={moodOpen} setOpenId={setMoodOpen}
+              <MoodBoard students={students} logs={moodLogsToday} allLogs={data?.moodLogs || []} date={selectedDate} openId={moodOpen} setOpenId={setMoodOpen}
                 CommentBox={MoodCommentBox} ReplyView={StudentReplyView} callAPI={callAPI} th={th} setData={setData} onReplySeen={markMoodReplySeenLocal} />
             ) : (
               <div className="animate-fade-in space-y-6">
@@ -636,7 +651,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
 
         {activeTab === 'writings' && (
           <div className="animate-fade-in">
-            <WritingBoard students={students} allWritings={data?.writings || []} date={selectedDate} today={today} open={openW} setOpen={setOpenW}
+            <WritingBoard students={students} allWritings={data?.writings || []} allMoods={data?.moodLogs || []} viewYear={viewYear} date={selectedDate} today={today} open={openW} setOpen={setOpenW}
               th={th} teacherSettings={teacherSettings} CommentBox={WritingCommentBox} ReplyView={StudentReplyView} callAPI={callAPI}
               onCommentSaved={handleWritingCommentSaved} onReplySeen={markWritingReplySeenLocal} />
           </div>
@@ -652,6 +667,7 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
           <div>
             <h3 className="text-xl font-bold mb-4">🎒 학년 설정</h3>
             <GradeSetting callAPI={callAPI} alertMsg={alertMsg} />
+            <FlowSetting callAPI={callAPI} alertMsg={alertMsg} />
             <MklSetting callAPI={callAPI} alertMsg={alertMsg} />
 
             <h3 className="text-xl font-bold mb-4">📚 학년도 관리</h3>

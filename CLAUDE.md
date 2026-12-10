@@ -44,27 +44,38 @@ years/{y}/surveyRes/{월}/{sid}   {at, self[], q1_1[], q1_2, …}   응답 — �
 years/{y}/surveyDone/{월}/{sid} = true                  냈는지 표시 (학생 자기 것 읽기)
 shared/surveyTemplate            {title, intro, self[]}  설문 문항 고치기 저장본
 years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
-years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt}
+years/{y}/writings/{sid}/{wid}   {date, type, originalDraft, final, feedback{}, topic, at, teacherComment, commentSeen, commentAt, studentReply, replySeen, replyAt,
+                                  rev{text, at, n}(🌱 댓글 받고 다시 쓴 가장 새 원고 — final 은 그대로), revSeen(false = 선생님이 아직 안 봄)}
 years/{y}/writeIdx/{sid}/{date}/{type} = wid           "하루에 종류별 한 편" 잠금
 years/{y}/daily/{date}/lv/{lo|mid|hi}/{vocab|reading}  🆕 수준별 학생용 (정답 없음). 예전 자료는 daily/{date}/{kind}
-years/{y}/config                {grade(1~6, 기본 5), wallOff, commentsOff, mklHub}   학년·담벼락·MKL 연결 코드 (학생 읽기)
+years/{y}/config                {grade(1~6, 기본 5), wallOff, commentsOff, mklHub, forceStudy(false 면 어휘·독해 강제 끔, 없으면 켜짐), todayType(오늘의 글 종류, '' = 없음)}   학년·담벼락·MKL·오늘 할 일 (학생 읽기)
+shared/commentPresets/{mood|writing}  [자주 쓰는 댓글 문구 ≤12개]  선생님이 등록한 단추 (모든 학년도 공용)
 years/{y}/mkl/{sid}              {hub:'s07'}  이 학생이 연결한 체크보드 번호 — 학생이 한 번만 씀, 선생님이 풀기
 years/{y}/levels/{sid}           {auto, manual, pct, n, at}   수준 lo/mid/hi — 학생은 자기 것만 읽기, 화면엔 절대 안 보임
 years/{y}/wall/{wid}             {sid, name, type, date, final, topic, at}   공개한 글 복사본 (규칙이 원본 final·type·이름과 같은지 확인)
 years/{y}/wallComments/{wid}/{cid} {sid('teacher'=선생님), name, text(≤300), at}  학생은 쓰기·자기 것 지우기만, 수정 불가
 years/{y}/wallSeen/{sid|teacher}  마지막으로 담벼락 본 때 (새 댓글 알림)
 years/{y}/quiz/{sid}/{date}/{kind}                      채점 결과 (GAS만 씀)
-years/{y}/quizSummary/{date}/{kind}/{sid} = {score,total,lv}  교사 현황판용 (예전 것은 점수 숫자)
+years/{y}/quizSummary/{date}/{kind}/{sid} = {score,total,lv,summary?}  교사 현황판용 (예전 것은 점수 숫자). summary = 독해 한 문장 요약(채점 안 함)
 private/users/{y}/{sid}          {id, pw(SHA-256), salt, name, mustChangePassword}
-private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/daily/{y}/{date}/{kind})
+private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/daily/{y}/{date}/{kind}). 어휘는 words[5] + review[≤2](복습 문제)
+private/vocabLog/{y}/{lv}/{date}  {words:[{word, meaning, example}]}  어휘 기록장 — 지난 낱말 피하기·복습 고르기 (GAS만)
 ```
 - `sid` = 로그인 아이디를 Firebase 키로 바꾼 것 (`fbKey`: `. # $ [ ] / %` → `%XX`). api.js와 Code.gs의 함수가 **같아야 한다**.
 - 입장권(커스텀 토큰) uid: 학생 `s_{y}_{sid}`, 선생님 `teacher`. 토큰 claims: `{role, y, sid}` → 보안 규칙이 이걸로 판단.
 
 ## 4. 상태 흐름 (학생)
-로그인 → (비번 초기화됐으면 새 비번) → 오늘 감정 없으면 감정 체크 → 어휘 미완료면 어휘 → 독해 미완료면 독해 → 메뉴 → 글쓰기
-- 글쓰기(2026-12 개편, `src/views/writingArea.jsx`): 생각 꺼내기 → 문단 쓰기(한 장에 이어서) → 스스로 점검 → 한 편으로 모으기 → AI 피드백 → 고쳐서 제출. 글똥누기는 바로 쓰기.
-- 글은 종류별 하루 한 편. 피드백 받은 뒤엔 조금이라도 고쳐야 제출. 쓰던 글은 기기에 자동 저장(`ms_draft_…`).
+로그인 → (비번 초기화됐으면 새 비번) → 오늘 감정 없으면 감정 체크 → **[강제 켜짐]** 어휘 미완료면 어휘 → 독해 미완료면 독해 → 메뉴 → 글쓰기
+- 🔒 **어휘·독해 강제**는 선생님 설정 → 📋 오늘 할 일에서 켜고 끈다(`config/forceStudy`, 기본 켜짐 — 아이들이 안 해서 일부러 강제한 것). 끄면 감정만 하고 바로 메뉴.
+- 📋 **오늘 할 일**(메뉴 맨 위, 2026-12-11): 마음·어휘·독해·글 네 칸(`[data-todo]`), 안 한 칸을 누르면 그리로. 강제를 꺼도 안 한 것이 보인다.
+- ✍️ **오늘의 글**(`config/todayType`): 선생님이 정하면 메뉴에 그 종류가 크게(`#today-writing`), 나머지 종류는 작게. 오늘 할 일의 '글' 칸도 그 종류 기준.
+- 글쓰기(2026-12 개편, `src/views/writingArea.jsx`): 생각 꺼내기 → 문단 쓰기(한 장에 이어서) → 중심 문장 찾기 → 한 편으로 모으기 → AI 피드백 → 고쳐서 제출. 글똥누기는 바로 쓰기.
+- 글은 종류별 하루 한 편. 쓰던 글은 기기에 자동 저장(`ms_draft_…`). 안내는 화면 안 글로(`warn`) — 브라우저 `alert()` 는 쓰지 않는다.
+- **최소 분량**(`lib/diff.js` `MIN_RULE`): 글똥누기 30글자(빈칸 빼고), 나머지 5문장. 모자라면 피드백·제출 모두 막고 몇 개 남았는지 알려 준다(빈 글·한 줄로 MKL 받기 막기).
+- **피드백 뒤 고쳐 쓰기**(`reviseMsg`): 띄어쓰기·줄바꿈만 바꾼 건 안 됨. AI가 짚은 문장(sentenceTip.quote)이 초안에 있었으면 그 문장이 바뀌어야 하고, 아니면 문장 하나 이상이 바뀌어야 제출.
+- 🌱 **다시 쓰기**(2026-12-11, `views/writing.jsx` `RewriteBox`): 선생님 댓글을 받은 글은 글 보기에서 [다시 쓰기] → `rev{text,at,n}` 저장(처음 낸 `final` 은 그대로, 여러 번 가능·가장 새 것만 남김, 쓰던 건 `ms_rev_{wid}`).
+  달라진 문장은 `ChangeView`(writingKit)가 색칠 — 학생 글 보기·선생님 글 카드 공용. 담벼락에 공개한 글이면 담벼락 글도 새 원고로(내렸다 다시 올림). 선생님: 카드·명단에 🌱, 알림 '다시 쓴 글', 열면 `revSeen`.
+- 🗂️ **내 글 서랍**(예전 '지난 글 모아보기', `GrowthPanel`): 쓴 글 수·쓴 날·다시 쓴 글, 종류별 편수, 최근 12편 문장 수 막대, 내 마음 달력(최근 28번). **남과 견주는 숫자는 넣지 않는다.**
 
 ## 4-1. 글쓰기 비계 원칙 (`src/lib/scaffold.js`, `src/lib/sentence.js`)
 목표: 문해력·문장력·구조에 맞게 쓰기. 문제였던 것: 분절적으로 씀, 예시를 정답처럼 따라 씀.
@@ -72,6 +83,9 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 - 문단 = 중심 문장 + 뒷받침 문장, **목표 3문장**(`SENTENCE_GOAL`). 문장 점검은 **안내만**(막지 않음).
 - 이어주는 말은 버튼으로 넣고 뒤 문장은 아이가 직접. 앞 문단 끝 문장을 보여 줘서 이어 쓰게 함.
 - AI 피드백은 대신 고쳐 쓰지 않는다. `sentenceTip {quote, question}`으로 아이 문장 하나에 질문만.
+- 피드백 화면은 **칭찬 1 · 고칠 문장 1 · 질문 1**만 펼쳐 둔다(아쉬운 점·방향은 '더 고쳐 보고 싶다면'에 접힘) — 5칸을 한꺼번에 주면 안 읽는다.
+- 3단계는 점검표 체크가 아니라 **문단마다 중심 문장을 눌러 찾기**(다 찾아야 다음). 체크박스는 그냥 다 누르고 넘어갔다. 점검 질문은 읽을거리로만.
+- '선생님의 꿀팁' 상자는 1단계(와 글똥누기)에서만 펼쳐 두고, 뒤 단계는 접어 둔다.
 
 ## 4-2. 글똥누기 주제 만들기 (`src/views/topicMaker.jsx`, GAS `generateTopic_`)
 - 주제 DB = 선생님 구글 시트(기본 ID는 Code.gs `TOPIC_SHEET_DEFAULT`, 속성 `TOPIC_SHEET_ID`로 바꿈). 첫 탭, 머리글 '일기 주제'·'번호'.
@@ -100,6 +114,10 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 - 오늘 자료는 수준별 1벌씩, **학생이 열 때 그 수준만** 만든다(최대 3벌, 토큰 절약). 채점은 학생이 받은 수준(lv)으로.
 - 독해: 최소 3문단(`paragraphs[]`, 화면에 "n문단" 표시), 5문항 = 사실 확인·중심 생각·낱말 뜻·추론·구조·평가 (`skill`). 선생님 화면에 학생별·반 전체 영역 정답률.
 - `computeLevel`(JS)과 `computeLevel_`(GAS)은 **같은 규칙**이어야 한다.
+- 🔁 **어휘 복습**(2026-12-11, GAS `vocabHistory_`): 새 낱말은 최근 30번에 나온 낱말을 피하고, 3번 전·7번 전 낱말에서 하나씩 골라 **새 복습 문제 2개**를 뒤에 붙인다(뜻은 미리 안 보여 줌, 결과에 🔁). 총점은 5 + 복습 수. 학생별 '틀린 낱말' 복습은 아직 없음(자료가 수준별 공용이라).
+- ✍️ **독해 한 문장 요약**: 5문제 뒤에 한 문장(8글자 이상)을 써야 채점. 점수에 안 들어가고 선생님 '어휘·독해·수준' 탭에 모아 보임.
+- **AI 지문·예문에 실존 인물(연예인·운동선수) 이름을 쓰지 않는다** — 지어낸 이름만. 전기문은 교과서 역사 인물의 널리 알려진 사실만.
+- 🌙 **미리 만들기**(`StudyAdmin` `premake`): [이 날 자료 모두 미리 만들기]·[다음 등교일 미리 만들기] → 학생들이 쓰는 수준(+중)의 어휘·독해를 선생님이 먼저 만들어 확인. (선택) GAS `prepareNextDay` 를 시간 트리거에 걸면 매일 저녁 자동.
 
 ## 4-7. 💰 MKL 학급 은행 (MKL WORLD, 2026-12 M5) — `lib/mkl.js`, `components/mklLink.jsx`
 - 허브 = 우리반 체크보드(classcheck). 엔진 저장소의 `wonri-engine/v1/bank-client.js`를 **실행 중에** 불러 씀(같은 GitHub Pages 출처 → 실패 시 원본 주소). 번들에 넣지 않음.
@@ -126,6 +144,9 @@ private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/d
 - 😊 마음(이날 한눈에): 계열 비율 막대 + 거르기 단추(전체·계열·⬜ 아직) → 반 전체 이모지 격자(명단 순, 안 맞는 칸은 흐리게) · ⚠️ 먼저 살펴볼 친구(화남·슬픔 강도 4↑, 새 답글) · 칸을 누르면 가운데 창: 감정·강도·이유·댓글·학생 답글, ◀ ▶(키보드 ← →)로 다음 학생. 학생 답글 읽음 처리는 창을 열 때. 감정 통계 화면은 그대로.
 - 📝 글 모아보기(마음과 같은 구조): 한 줄 도구(기간 드롭다운: 고른 날·최근 3/7일·이번 주·직접 / 전체·안 낸 학생·댓글 전 / [💬 댓글 기다리는 글 n ▶]) + 제출 비율 막대 + [📚 모든 종류 ▾](누르면 안에 7종류가 펼쳐짐, 0편인 종류도 고름 → 고르면 그 종류 기준 제출 수·카드, [📖 이 종류 글 모아 읽기 ▶] = 그 종류 글을 학생 순서로 한 편씩 가운데 창, [✕ 모든 종류로]) → 학생 카드 격자(카드마다 낸 글 종류 아이콘: 🟧 테두리 댓글 기다림 · 🟦+💬 댓글 완료 · 숫자 = 여러 편 · 🔔 새 답글, 안 맞는 카드는 흐리게).
   아이콘 = 그 종류 글, 이름 = 그 학생 글 전체가 가운데 창으로. 댓글 기다리는 글 = 댓글 안 단 글을 하나씩, 저장하면 다음 글. 글 카드는 최종본이 먼저, 초안·AI 피드백은 접힘.
+- 📈 **흐름으로 살펴볼 친구**(마음, 2026-12-11): 최근 3번 연속 화남·슬픔 계열 / 7~30일째 기록 없음(전에 남기던 학생). 그날 하루만 보는 ⚠️ 줄과 따로.
+- 💬 **자주 쓰는 댓글 단추**(`components/presets.jsx`): 댓글 칸 아래 단추를 누르면 문구가 들어가고 이어서 씀. [＋ 지금 쓴 글을 단추로]·[단추 정리]. 선생님이 직접 쓴 말만(AI 문구 아님).
+- 🖨️ **학생 요약 한 장**(`lib/yearExport.js` `studentReport`): 학생 글 창의 단추 → 새 창(인쇄·PDF). 여러 날을 보고 있으면 그 기간, 하루면 학년도 전체. 편수·문장 수·감정 분포·어휘/독해·문해력 영역 정답률 + 글·마음 기록. **평가 문장은 만들지 않는다**(숫자·원문만).
 - 알림을 누르면 `goMood`→ 그 날짜·그 학생 창, `goWriting` → 최근 30일(더 오래된 글이면 그날부터)·그 글이 맨 위인 창 (`m-{sid}`·`w-{wid}` 반짝).
 
 ## 5. 학년도 규칙
@@ -139,11 +160,12 @@ npm install          # 처음 한 번
 sh test/build-test.sh && python3 test/e2e.py   # 가짜 Firebase·GAS로 전체 흐름 점검
 python3 test/e2e_mkl.py                         # 💰 MKL 연결·적립 점검
 python3 test/e2e_privacy.py                     # 🔒 자동 로그아웃·학년도 내보내기·지우기 점검
+python3 test/e2e_grow.py                        # 🌱 다시 쓰기·내 글 서랍·오늘 할 일/강제 끄기·댓글 단추·학생 요약·감정 흐름·미리 만들기
 ```
 GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `main`, 폴더 `/docs`).
 
 ## 7. 디자인
-지금은 원본 디자인(Tailwind, Pretendard, 테마 3색 pink/mint/blue) 그대로. 디자인 키트 적용은 이식 안정화 뒤에.
+원본 디자인(Tailwind, 테마 3색 pink/mint/blue)에 글꼴만 MKL WORLD 공통 짝으로 맞춤(2026-12-11): 제목(h1~h3) **Jua**, 본문 **Pretendard**. Jua 는 굵기가 하나라 `font-weight:400` 고정(styles.css). 새 글꼴을 따로 들이지 않는다.
 - **스마트폰 대응(2026-12)**: 기준 폭 390px. 머리글 아이콘은 폰에서 ☰ 메뉴로, 선생님 탭은 가로 스크롤, 글 보기는 폰에서 목록↔상세 한 화면씩(← 학생 명단), 표는 첫 열 고정, 토스트는 폰에서 아래 막대. 점검: `PHONE=1 python3 test/e2e.py` (사진 `test/shots-phone/`).
 - 토스트 `alertMsg(msg, onClick, important)`: important면 4초 동안 다른 토스트가 못 덮음.
 
@@ -156,3 +178,12 @@ GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `m
 - [ ] 학생이 선생님 댓글 칸 직접 쓰기 → 규칙이 막음
 - [ ] 비번 초기화된 학생 → 로그인 직후 새 비번 화면
 - [ ] 학년도 바꾼 뒤 지난 학년도 기록이 선생님 화면에서 그대로 보임
+- [ ] 빈 글·너무 짧은 글 제출 → 화면이 막고 api 도 빈 글 거절
+- [ ] 피드백 뒤 띄어쓰기만 바꿈 → 제출 안 됨
+- [ ] 선생님 댓글 없는 글 다시 쓰기 → 단추 없음 + 규칙이 거절(`rev` 는 teacherComment 가 있을 때만)
+- [ ] 강제를 끈 반 → 감정 뒤 바로 메뉴, 어휘 화면에 🔒 안내 없음 / 다시 켜면 예전처럼
+- [ ] GAS 를 아직 새로 배포하지 않음 → 복습 문제·요약 저장만 빠지고 나머지는 그대로 동작 / 규칙을 아직 안 올림 → 다시 쓰기만 '권한 없음'
+
+## 9. 고친 뒤 선생님이 할 일 (Claude가 못 하는 것)
+- `gas/Code.gs` 가 바뀌면: GAS 편집기에 붙여 넣고 **새 버전으로 배포**(배포 관리 → 수정 → 새 버전).
+- `database.rules.json` 이 바뀌면: Firebase 콘솔 → Realtime Database → 규칙 탭에 붙여 넣고 게시.

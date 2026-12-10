@@ -101,6 +101,13 @@
                 ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && !data.exists()",
                 ".validate": "newData.isString()"
               },
+              "rev": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && data.parent().child('teacherComment').exists()",
+                ".validate": "newData.hasChildren(['text', 'at']) && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 10000 && newData.child('at').isString()"
+              },
+              "revSeen": {
+                ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === false"
+              },
               "commentSeen": {
                 ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && auth.token.sid === $sid && newData.val() === true"
               },
@@ -187,7 +194,7 @@
           ".read": "auth != null && auth.token.y === $y",
           "$wid": {
             ".write": "auth != null && auth.token.role === 'student' && auth.token.y === $y && ((!data.exists() && newData.child('sid').val() === auth.token.sid && root.child('years/' + $y + '/config/wallOff').val() !== true) || (data.exists() && !newData.exists() && data.child('sid').val() === auth.token.sid))",
-            ".validate": "newData.hasChildren(['sid', 'name', 'type', 'date', 'final', 'at']) && newData.child('final').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/final').val() && newData.child('type').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/type').val() && newData.child('name').val() === newData.parent().parent().child('students/' + newData.child('sid').val() + '/name').val()",
+            ".validate": "newData.hasChildren(['sid', 'name', 'type', 'date', 'final', 'at']) && (newData.child('final').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/final').val() || newData.child('final').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/rev/text').val()) && newData.child('type').val() === newData.parent().parent().child('writings/' + newData.child('sid').val() + '/' + $wid + '/type').val() && newData.child('name').val() === newData.parent().parent().child('students/' + newData.child('sid').val() + '/name').val()",
             "sid": {
               ".validate": "newData.isString()"
             },

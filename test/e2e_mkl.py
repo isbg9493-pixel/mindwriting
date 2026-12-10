@@ -61,7 +61,7 @@ async def main():
         await st.get_by_role('button', name='내 마음 전송하기 🚀').click()
         await st.get_by_role('button', name='💰 1').wait_for()
         await st.get_by_text('✏️ 퀴즈 풀러 가기').click()
-        for i in range(5): await st.locator('div.p-6').nth(i).get_by_role('button').nth(1).click()
+        for i in range(6): await st.locator('div.p-6').nth(i).get_by_role('button').nth(1).click()
         await st.get_by_text('✅ 채점하기').click()
         await st.get_by_role('button', name='💰 2').wait_for()
         led = await st.evaluate('window.__hub.ledger')

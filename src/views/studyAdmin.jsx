@@ -3,7 +3,7 @@
  * - 수준은 채점할 때마다 자동 계산 (lib/level.js). 선생님이 고르면 그게 우선
  * - 학생 화면에는 수준을 보여 주지 않는다 */
 import { useState, useEffect, useMemo } from 'react';
-import { addDays } from '../lib/constants.js';
+import { addDays, fmtDate, parseYMD, WRITING_TYPES } from '../lib/constants.js';
 import { LEVELS, LEVEL_LABEL, LEVEL_STYLE, LITERACY_SKILLS, effLevel, skillStats } from '../lib/level.js';
 import { Passage, SkillTag } from './study.jsx';
 
@@ -26,9 +26,9 @@ function Preview({ kind, lv, content, onClose }) {
       </div>
       {!content ? <p className="text-sm text-gray-400 font-bold animate-pulse">불러오는 중… (아직 안 만들어졌으면 지금 만들어요)</p> : kind === 'vocab' ? (
         <div className="space-y-3">
-          {listOf(content.words).map((w, i) => (
+          {listOf(content.words).concat(listOf(content.review).map((r) => ({ ...r, isReview: true }))).map((w, i) => (
             <div key={i} className="p-3 rounded-xl bg-gray-50 text-sm">
-              <p className="font-bold">{i + 1}. {w.word} <span className="font-normal text-gray-500">— {w.meaning}</span></p>
+              <p className="font-bold">{i + 1}. {w.word} <span className="font-normal text-gray-500">— {w.meaning}</span>{w.isReview && <span className="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">🔁 복습{w.from ? ' · ' + w.from.slice(5) + '에 배움' : ''}</span>}</p>
               <p className="text-gray-500 italic">"{w.example}"</p>
               <p className="mt-1 font-bold text-gray-700">Q. {w.quiz && w.quiz.question}</p>
               <p className="text-green-700">정답: {w.quiz && listOf(w.quiz.options)[w.quiz.answerIndex]}</p>
@@ -58,7 +58,19 @@ function Preview({ kind, lv, content, onClose }) {
   );
 }
 
-function StudyAdmin({ callAPI, alertMsg, students, selectedDate }) {
+/** 다음 등교일 (토·일은 건너뜀) */
+function nextSchoolDay(from) {
+  let d = addDays(from, 1);
+  while ([0, 6].indexOf(parseYMD(d).getDay()) >= 0) d = addDays(d, 1);
+  return d;
+}
+function StudyAdmin({ callAPI, alertMsg, students, selectedDate: pickedDate }) {
+  const today = fmtDate(new Date());
+  const nextDay = nextSchoolDay(today);
+  const [over, setOver] = useState('');            // 🆕 '다음 등교일' 자료를 볼 때만 그 날짜
+  const selectedDate = over || pickedDate;
+  useEffect(() => { setOver(''); }, [pickedDate]);
+  const [prep, setPrep] = useState('');            // 미리 만드는 중 안내
   const [logs, setLogs] = useState({ vocab: [], reading: [] });
   const [made, setMade] = useState({ vocab: {}, reading: {} });
   const [levels, setLevels] = useState({});
@@ -104,6 +116,20 @@ function StudyAdmin({ callAPI, alertMsg, students, selectedDate }) {
     setBusy('');
     if (r) { alertMsg(`${name}를 지웠어요. 학생이 열면 수준별로 새로 만들어져요.`); setPreview(null); loadDay(); }
   };
+  /* 🆕 미리 만들기: 학생이 열기 전에 선생님이 먼저 만들어 확인한다 (학생들이 쓰는 수준 + 중) */
+  const premake = async (date) => {
+    if (prep) return;
+    const lvs = LEVELS.filter((l) => l === 'mid' || countBy[l] > 0);
+    const jobs = []; lvs.forEach((lv) => ['vocab', 'reading'].forEach((kind) => jobs.push({ kind, lv })));
+    let ok = 0;
+    for (let n = 0; n < jobs.length; n++) {
+      setPrep(`${date.slice(5)} 자료 만드는 중… ${n + 1}/${jobs.length} (${jobs[n].kind === 'vocab' ? '어휘' : '독해'} ${LEVEL_LABEL[jobs[n].lv]})`);
+      if (await callAPI('getDailyFull', { kind: jobs[n].kind, lv: jobs[n].lv, date })) ok++;
+    }
+    setPrep('');
+    alertMsg(ok === jobs.length ? `${date.slice(5)} 어휘·독해를 미리 만들었어요. 수준 단추를 눌러 확인해 보세요.` : `${jobs.length}개 중 ${ok}개만 만들었어요. 다시 눌러 주세요.`);
+    if (date !== pickedDate) setOver(date); else loadDay();
+  };
   const setManual = async (sid, v) => {
     const r = await callAPI('setManualLevel', { userId: sid, level: v });
     if (r) setLevels((p) => ({ ...p, [sid]: { ...(p[sid] || {}), manual: v || undefined } }));
@@ -143,12 +169,29 @@ function StudyAdmin({ callAPI, alertMsg, students, selectedDate }) {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <p className="text-sm font-bold text-gray-500">📅 {selectedDate} 기준이에요. 위 날짜 선택기로 다른 날도 볼 수 있어요.</p>
+      <div className="flex items-center gap-2 flex-wrap" data-premake>
+        <p className="text-sm font-bold text-gray-500">📅 {selectedDate} 기준이에요.{over ? ' (다음 등교일 자료를 보는 중)' : ' 위 날짜 선택기로 다른 날도 볼 수 있어요.'}</p>
+        {over && <button type="button" onClick={() => setOver('')} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-gray-200">← {pickedDate.slice(5)}로 돌아가기</button>}
+        <span className="ml-auto flex gap-2 flex-wrap">
+          <button type="button" disabled={!!prep} onClick={() => premake(selectedDate)} className="text-xs font-bold px-3 py-2 rounded-lg bg-white border-2 border-purple-200 text-purple-700 hover:bg-purple-50">⚡ 이 날 자료 모두 미리 만들기</button>
+          {!over && <button type="button" data-premake-next disabled={!!prep} onClick={() => premake(nextDay)} className="text-xs font-bold px-3 py-2 rounded-lg text-white bg-purple-500 hover:bg-purple-600">🌙 다음 등교일({nextDay.slice(5)}) 미리 만들기</button>}
+        </span>
+      </div>
+      {prep && <p className="text-sm font-bold text-purple-700 bg-purple-50 border border-purple-200 rounded-xl px-3 py-2 animate-pulse">{prep}</p>}
+      <p className="text-xs text-gray-500 -mt-3">AI가 만든 자료는 학생이 보기 전에 한 번 훑어보는 것이 좋아요. 마음에 안 들면 [새로 만들기]로 바꿀 수 있어요.</p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <KindCard kind="vocab" />
         <KindCard kind="reading" />
       </div>
       {preview && <Preview {...preview} onClose={() => setPreview(null)} />}
+      {logs.reading.some((l) => l.summary) && (
+        <details className="rounded-2xl bg-white border border-gray-200 p-4" data-summaries open>
+          <summary className="font-bold text-gray-800 cursor-pointer select-none">✍️ 독해 한 문장 요약 <span className="text-xs text-gray-400 font-bold">{logs.reading.filter((l) => l.summary).length}명 · 채점하지 않아요</span></summary>
+          <ul className="mt-3 space-y-1.5 text-sm">
+            {students.map((s) => { const l = logs.reading.find((x) => x.userId === s.id); return l && l.summary ? <li key={s.id} className="flex gap-2"><b className="flex-shrink-0 w-16 truncate text-gray-600">{s.name}</b><span className="text-gray-800">{l.summary}</span></li> : null; })}
+          </ul>
+        </details>
+      )}
 
       <div>
         <div className="flex items-center gap-2 flex-wrap mb-2">
@@ -228,4 +271,34 @@ function GradeSetting({ callAPI, alertMsg }) {
   );
 }
 
-export { StudyAdmin, GradeSetting };
+/* 🆕 오늘 할 일 설정 (2026-12-11): 어휘·독해를 마쳐야 메뉴로 가는 '강제'를 켜고 끄기 + 오늘의 글 정하기
+ * config/forceStudy (없으면 켜짐 = 예전과 같음), config/todayType ('' = 정하지 않음) */
+function FlowSetting({ callAPI, alertMsg }) {
+  const [cfg, setCfg] = useState(null);
+  useEffect(() => { callAPI('getConfig').then((c) => c && setCfg(c)); }, []);
+  if (!cfg) return null;
+  const save = async (patch, msg) => { const r = await callAPI('saveConfig', patch); if (r) { setCfg(r); alertMsg(msg); } };
+  const on = cfg.forceStudy !== false;
+  return (
+    <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 mb-8" data-flow-setting>
+      <p className="font-bold text-amber-900 mb-3">📋 오늘 할 일</p>
+      <label className="flex items-start gap-3 cursor-pointer select-none">
+        <input type="checkbox" data-force-study checked={on} onChange={(e) => save({ forceStudy: e.target.checked }, e.target.checked ? '어휘·독해를 마쳐야 메뉴로 가요.' : '어휘·독해는 메뉴에서 골라서 해요.')} className="w-5 h-5 mt-0.5" />
+        <span>
+          <span className="font-bold text-gray-800">어휘·독해를 마쳐야 글쓰기 메뉴로 가기 (강제)</span>
+          <span className="block text-xs text-amber-800 mt-0.5">켜면 로그인 → 마음 → 어휘 → 독해 순서로 꼭 하고 나서 메뉴가 열려요. 끄면 마음만 하고 바로 메뉴로 가고, 메뉴 맨 위 '오늘 할 일'에 안 한 것이 표시돼요.</span>
+        </span>
+      </label>
+      <div className="flex items-center gap-3 flex-wrap mt-4">
+        <span className="font-bold text-gray-800">✍️ 오늘의 글</span>
+        <select data-today-type value={cfg.todayType || ''} onChange={(e) => save({ todayType: e.target.value }, e.target.value ? '오늘의 글을 정했어요. 학생 메뉴에 크게 보여요.' : '오늘의 글을 정하지 않았어요.')} className="p-2 rounded-lg border-2 border-amber-200 font-bold bg-white">
+          <option value="">정하지 않음 (자유롭게)</option>
+          {Object.values(WRITING_TYPES).map((t) => <option key={t.id} value={t.id}>{t.icon} {t.title}</option>)}
+        </select>
+      </div>
+      <p className="text-xs text-amber-800 mt-2">정하면 학생 메뉴 맨 위에 그 글이 크게 나오고, 다른 종류는 아래에 작게 나와요. 바꿀 때까지 그대로예요.</p>
+    </div>
+  );
+}
+
+export { StudyAdmin, GradeSetting, FlowSetting };

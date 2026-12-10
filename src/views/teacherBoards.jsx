@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, addDays, parseYMD } from '../lib/constants.js';
+import { ChangeView } from '../components/writingKit.jsx';
+import { squash } from '../lib/diff.js';
+import { studentReport } from '../lib/yearExport.js';
+import { skillStats } from '../lib/level.js';
 
 /* 선생님 대시보드의 두 화면 (2026-12-08 개편)
    ① MoodBoard  — "오늘 우리 반 마음": 반 전체를 이모지 격자로 한눈에, 먼저 살펴볼 친구, 칸을 누르면 가운데 창
@@ -50,7 +54,7 @@ function Seg({ on, onClick, children, cls }) {
 }
 
 /* ============================== ① 마음 ============================== */
-export function MoodBoard({ students, logs, date, openId, setOpenId, CommentBox, ReplyView, callAPI, th, setData, onReplySeen }) {
+export function MoodBoard({ students, logs, allLogs, date, openId, setOpenId, CommentBox, ReplyView, callAPI, th, setData, onReplySeen }) {
   const [cat, setCat] = useState('all');   // all | red | yellow | blue | green | missing
   const logOf = (sid) => logs.find((l) => String(l?.userId) === String(sid));
   const counts = MOODS.reduce((a, c) => { a[c.id] = logs.filter((l) => l?.category === c.id).length; return a; }, {});
@@ -59,6 +63,17 @@ export function MoodBoard({ students, logs, date, openId, setOpenId, CommentBox,
 
   // 먼저 살펴볼 친구: 화남·슬픔 계열 강도 4 이상 / 새 답글
   const attn = students.map((s) => ({ s, l: logOf(s.id) })).filter(({ l }) => l && ((ATTN_CATS.includes(l.category) && Number(l.intensity) >= 4) || (l.studentReply && l.studentReply.trim() && !l.replySeen)));
+
+  /* 🆕 흐름으로 살펴볼 친구 (2026-12-11): 하루만 보면 놓치는 것
+     ① 최근 3번 연속 화남·슬픔 계열  ② 이 날까지 평일 5일 넘게 기록이 없음(전에는 남기던 학생) */
+  const flow = students.map((s) => {
+    const mine = (allLogs || []).filter((l) => String(l?.userId) === String(s.id) && l.date <= date).sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (!mine.length) return null;
+    const gap = Math.round((parseYMD(date) - parseYMD(mine[0].date)) / 86400000);
+    if (mine.length >= 3 && gap <= 4 && mine.slice(0, 3).every((l) => ATTN_CATS.includes(l.category))) return { s, kind: 'streak', icons: mine.slice(0, 3).reverse().map((l) => MOOD_CATEGORIES[l.category]?.icon).join('') };
+    if (gap >= 7 && gap <= 30) return { s, kind: 'quiet', gap };   // 방학처럼 모두가 쉰 긴 기간은 빼려고 30일까지만
+    return null;
+  }).filter(Boolean);
 
   const match = (s) => { const l = logOf(s.id); return cat === 'all' || (cat === 'missing' ? !l : l && l.category === cat); };
   const order = students;   // 명단 순서 그대로(자리 기억하기 쉽게)
@@ -93,6 +108,17 @@ export function MoodBoard({ students, logs, date, openId, setOpenId, CommentBox,
               </button>
             );
           })}
+        </div>
+      )}
+
+      {flow.length > 0 && (
+        <div data-flow className="mt-3 p-3 rounded-2xl bg-sky-50 border border-sky-200 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-black text-sky-800 mr-1">📈 흐름으로 살펴볼 친구</span>
+          {flow.map((f) => (
+            <button key={f.s.id} type="button" onClick={() => setOpenId(f.s.id)} className="px-3 py-1.5 rounded-full bg-white border border-sky-200 text-sm font-bold text-gray-700 hover:border-sky-400">
+              {f.kind === 'streak' ? `${f.icons} ${f.s.name} · 3번 연속` : `⬜ ${f.s.name} · ${f.gap}일째 기록 없음`}
+            </button>
+          ))}
         </div>
       )}
 
@@ -154,10 +180,15 @@ const TYPES = Object.values(WRITING_TYPES);
 const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 const hasCmt = (w) => !!(w?.teacherComment && w.teacherComment.trim());
 const newReply = (w) => !!(w?.studentReply && w.studentReply.trim() && !w.replySeen);
+const newRev = (w) => !!(w?.rev && w.revSeen === false);   // 🌱 다시 쓴 글을 아직 안 봄
 
 /* 글 하나: 최종본이 먼저, 초안·AI 피드백은 접어 둠 */
 function WritingCard({ w, th, teacherSettings, showDate, CommentBox, ReplyView, callAPI, onSaved, onReplySeen }) {
   const t = WRITING_TYPES[w?.type] || { icon: '📝', title: '글' };
+  const fresh = newRev(w);
+  // 다시 쓴 글은 카드를 열어 본 것으로 읽음 처리 (배지는 이 창을 닫을 때까지 남겨 둔다)
+  useEffect(() => { if (fresh && callAPI) callAPI('markRevSeen', { writingId: w.id }); }, [w.id]);
+  const edited = w.originalDraft && w.final && squash(w.originalDraft) !== squash(w.final);
   return (
     <div id={'w-' + w.id} className="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm flex flex-col gap-3">
       <div className="flex items-center gap-2 flex-wrap">
@@ -165,11 +196,23 @@ function WritingCard({ w, th, teacherSettings, showDate, CommentBox, ReplyView, 
         {showDate && <span className="text-xs font-bold bg-gray-100 text-gray-500 px-2.5 py-1 rounded-full">{w.date}</span>}
         {hasCmt(w) ? <span className="text-xs font-bold bg-indigo-100 text-indigo-600 px-2.5 py-1 rounded-full">💬 댓글 완료</span> : <span className="text-xs font-bold bg-orange-100 text-orange-600 px-2.5 py-1 rounded-full">댓글 기다림</span>}
         {w.isPublic && <span className="text-xs font-bold bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full">🌏 담벼락</span>}
+        {w.rev && <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${fresh ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-700'}`}>🌱 다시 쓴 글{w.rev.n > 1 ? ' ' + w.rev.n + '번째' : ''}{fresh ? ' · 새 글' : ''}</span>}
       </div>
       {w.type === 'geulttong' && (
         <p className="text-sm font-bold text-yellow-900 bg-yellow-50 border border-yellow-200 rounded-xl px-3 py-2">💡 {w.topic || teacherSettings?.topic || '주제 없음'}</p>
       )}
-      <div className="text-[15px] text-gray-900 bg-blue-50/60 border border-blue-100 p-4 rounded-xl whitespace-pre-wrap leading-relaxed">{w.final || w.originalDraft || '내용 없음'}</div>
+      {w.rev ? (
+        <div data-rev-card>
+          <p className="text-xs font-bold text-emerald-700 mb-1">🌱 댓글을 받고 다시 쓴 글 — 처음 낸 글과 달라진 곳에 색</p>
+          <ChangeView before={w.final} after={w.rev.text} className="text-[15px] text-gray-900 bg-emerald-50/60 border border-emerald-200 p-4 rounded-xl" />
+          <details className="mt-2 rounded-xl bg-gray-50 border border-gray-100">
+            <summary className="cursor-pointer select-none px-3 py-2 text-sm font-bold text-gray-500">📄 처음 낸 글 보기</summary>
+            <div className="px-3 pb-3 text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{w.final}</div>
+          </details>
+        </div>
+      ) : (
+        <div className="text-[15px] text-gray-900 bg-blue-50/60 border border-blue-100 p-4 rounded-xl whitespace-pre-wrap leading-relaxed">{w.final || w.originalDraft || '내용 없음'}</div>
+      )}
       {(w.originalDraft || (w.feedback && typeof w.feedback === 'object')) && (
         <details className="group rounded-xl bg-gray-50 border border-gray-100">
           <summary className="cursor-pointer select-none px-3 py-2 text-sm font-bold text-gray-500">📑 초안 · ✨ AI 피드백 자세히 <span className="group-open:hidden">▾</span><span className="hidden group-open:inline">▴</span></summary>
@@ -181,6 +224,7 @@ function WritingCard({ w, th, teacherSettings, showDate, CommentBox, ReplyView, 
                 {w.feedback.sentenceTip && w.feedback.sentenceTip.quote && <p className="sm:col-span-2 text-xs text-gray-600">✏️ AI가 고른 문장: "{w.feedback.sentenceTip.quote}" → {w.feedback.sentenceTip.question}</p>}
               </div>
             )}
+            {edited && <div><p className="text-xs font-bold text-gray-400 mb-1">AI 피드백 뒤 고친 곳 (초안 → 낸 글)</p><ChangeView before={w.originalDraft} after={w.final} className="text-sm text-gray-700 bg-white p-3 rounded-lg border border-gray-200" /></div>}
             {w.originalDraft && <div><p className="text-xs font-bold text-gray-400 mb-1">제출 초안</p><div className="text-sm text-gray-600 bg-white p-3 rounded-lg border border-gray-200 whitespace-pre-wrap leading-relaxed">{w.originalDraft}</div></div>}
           </div>
         </details>
@@ -193,7 +237,7 @@ function WritingCard({ w, th, teacherSettings, showDate, CommentBox, ReplyView, 
   );
 }
 
-export function WritingBoard({ students, allWritings, date, today, open, setOpen, th, teacherSettings, CommentBox, ReplyView, callAPI, onCommentSaved, onReplySeen }) {
+export function WritingBoard({ students, allWritings, allMoods, viewYear, date, today, open, setOpen, th, teacherSettings, CommentBox, ReplyView, callAPI, onCommentSaved, onReplySeen }) {
   // 기간: 'day' = 위에서 고른 날짜 / '3'·'7' = 최근 n일 / 'week' = 이번 주 / 'custom'
   const [span, setSpan] = useState('day');
   const [from, setFrom] = useState(addDays(today, -6));
@@ -245,6 +289,23 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
     const i = rows.findIndex((x) => String(x.id) === String(open.sid));
     nav = { prev: i > 0 ? () => setOpen({ sid: rows[i - 1].id, tid: open.tid }) : null, next: i >= 0 && i < rows.length - 1 ? () => setOpen({ sid: rows[i + 1].id, tid: open.tid }) : null };
   }
+
+  /* 🆕 학생 한 명 요약(새 창 → 인쇄·PDF): 여러 날을 보고 있으면 그 기간, 하루만 보고 있으면 학년도 전체 */
+  const openReport = async (sid) => {
+    const s = students.find((x) => String(x.id) === String(sid)); if (!s) return;
+    const win = window.open('', '_blank');
+    const from = multi ? a : '0000-00-00', to = multi ? b : today;
+    const mine = allWritings.filter((w) => String(w.userId) === String(sid) && w.date >= from && w.date <= to);
+    const moods = (allMoods || []).filter((m) => String(m.userId) === String(sid) && m.date >= from && m.date <= to);
+    const quiz = ((await callAPI('getAllQuiz')) || {})[sid] || {};
+    const quizDays = Object.keys(quiz).filter((d) => d >= from && d <= to).map((d) => ({ date: d,
+      vocab: quiz[d].vocab ? { score: Number(quiz[d].vocab.score) || 0, total: Number(quiz[d].vocab.total) || 5 } : null,
+      reading: quiz[d].reading ? { score: Number(quiz[d].reading.score) || 0, total: Number(quiz[d].reading.total) || 5 } : null }));
+    const firstDate = [].concat(mine.map((w) => w.date), moods.map((m) => m.date)).sort()[0] || to;
+    const html = studentReport({ y: viewYear || '', name: s.name, from: multi ? a : firstDate, to, writings: mine, moods, skills: skillStats(quiz, multi ? a : null), quizDays });
+    if (win) { win.document.open(); win.document.write(html); win.document.close(); }
+    else { const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })); const l = document.createElement('a'); l.href = url; l.download = s.name + ' 요약.html'; l.click(); }
+  };
 
   const card = (w) => <WritingCard key={w.id} w={w} th={th} teacherSettings={teacherSettings} showDate={multi || (open && open.wid)} CommentBox={CommentBox} ReplyView={ReplyView} callAPI={callAPI} onSaved={onCommentSaved} onReplySeen={onReplySeen} />;
   const sel = 'p-2 rounded-xl border-2 border-gray-200 font-bold text-gray-700 bg-white text-sm focus:outline-none';
@@ -328,6 +389,7 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
                   <span className={`font-black text-base ${mine.length ? 'text-gray-800' : 'text-gray-400'}`}>{s.name}</span>
                   <span className="ml-1 text-xs font-bold text-gray-400">{mine.length ? mine.length + '편' : '아직'}</span>
                   {bell && <span className="absolute top-2 right-2 text-sm">🔔</span>}
+                  {mine.some(newRev) && <span className={`absolute top-2 ${bell ? 'right-7' : 'right-2'} text-sm`} title="다시 쓴 글이 왔어요">🌱</span>}
                 </button>
                 <div className="flex flex-wrap gap-1.5 mt-2 min-h-[40px]">
                   {tids.map((t) => {
@@ -349,11 +411,16 @@ export function WritingBoard({ students, allWritings, date, today, open, setOpen
           })}
         </div>
       )}
-      <p className="text-xs font-bold text-gray-400 mt-3">아이콘을 누르면 그 글이, 이름을 누르면 그 학생 글 전체가 떠요. 🟧 댓글 기다림 · 🟦💬 댓글 완료 · 🔔 새 답글</p>
+      <p className="text-xs font-bold text-gray-400 mt-3">아이콘을 누르면 그 글이, 이름을 누르면 그 학생 글 전체가 떠요. 🟧 댓글 기다림 · 🟦💬 댓글 완료 · 🔔 새 답글 · 🌱 다시 쓴 글</p>
 
       <Drawer wide open={!!open} onClose={() => setOpen(null)} nav={nav} title={title}>
         {open && open.queue && !waitList.length && <div className="text-center py-16"><div className="text-5xl mb-3">🎉</div><p className="font-black text-gray-700">이 기간 글에 댓글을 모두 달았어요!</p></div>}
         {open && !open.queue && !open.byType && !shown.length && <p className="text-center text-gray-400 py-16 font-bold">{multi ? '이 기간에' : '이날'} 낸 글이 없어요.</p>}
+        {open && open.sid != null && (
+          <div className="flex justify-end mb-3">
+            <button type="button" data-report onClick={() => openReport(open.sid)} className="text-sm font-bold px-3 py-2 rounded-xl bg-white border-2 border-gray-200 text-gray-600 hover:bg-gray-50">🖨️ 이 학생 요약 한 장 <span className="font-normal text-gray-400">({multi ? '보고 있는 기간' : '학년도 전체'})</span></button>
+          </div>
+        )}
         <div className="space-y-4">{shown.map(card)}</div>
         {open && open.queue && waitList.length > 0 && <p className="text-xs text-gray-400 font-bold mt-3 text-center">댓글을 저장하면 다음 글이 바로 나와요.<span className="hidden lg:inline"> (← → 키로도 넘겨요)</span></p>}
       </Drawer>

@@ -58,7 +58,8 @@ function mapWriting(id, sid, w) {
     id: String(id), userId: String(sid), date: w.date || '', type: w.type || '',
     originalDraft: w.originalDraft || '', final: w.final || '', feedback: w.feedback || null, topic: w.topic || '',
     teacherComment: w.teacherComment || '', commentSeen: !!w.commentSeen, studentReply: w.studentReply || '',
-    replySeen: !!w.replySeen, commentAt: w.commentAt || '', replyAt: w.replyAt || ''
+    replySeen: !!w.replySeen, commentAt: w.commentAt || '', replyAt: w.replyAt || '', at: w.at || '',
+    rev: w.rev && w.rev.text ? { text: w.rev.text, at: w.rev.at || '', n: Number(w.rev.n) || 1 } : null, revSeen: w.revSeen !== false
   };
 }
 function mapMood(date, sid, m) {
@@ -84,7 +85,7 @@ async function dailyFor(kind, date) {
 function summaryList(m, oldTotal) {
   return Object.keys(m || {}).map((sid) => {
     const v = m[sid];
-    return typeof v === 'object' && v ? { userId: sid, score: Number(v.score) || 0, total: Number(v.total) || oldTotal, lv: v.lv || '' } : { userId: sid, score: Number(v) || 0, total: oldTotal, lv: '' };
+    return typeof v === 'object' && v ? { userId: sid, score: Number(v.score) || 0, total: Number(v.total) || oldTotal, lv: v.lv || '', summary: v.summary || '' } : { userId: sid, score: Number(v) || 0, total: oldTotal, lv: '' };
   });
 }
 
@@ -126,6 +127,12 @@ const A = {
     const moods = await Promise.all(dates.map((d) => fbGet(P('moods/' + d + '/' + userId)).then((m) => (m ? mapMood(d, userId, m) : null))));
     return moods.filter((m) => m && m.comment && m.comment.trim());
   },
+  /** 🆕 내 감정 달력용: 최근 n번의 내 감정 기록 (내 글 서랍) */
+  async getMyMoods({ userId, limit }) {
+    const dates = Object.keys((await fbGet(P('moodIdx/' + userId))) || {}).sort().reverse().slice(0, limit || 42);
+    const moods = await Promise.all(dates.map((d) => fbGet(P('moods/' + d + '/' + userId)).then((m) => (m && m.category ? mapMood(d, userId, m) : null))));
+    return moods.filter(Boolean);
+  },
   async getMood({ userId, date }) {
     const m = await fbGet(P('moods/' + date + '/' + userId));
     return m ? mapMood(date, userId, m) : null;
@@ -137,6 +144,7 @@ const A = {
   async saveWriting(p) {
     const sid = p.userId;
     if (await fbGet(P('writeIdx/' + sid + '/' + p.date + '/' + p.type))) throw new Error('오늘은 이미 이 종류의 글을 제출했어요! 내일 다시 도전해볼까요? 😊');
+    if (!String(p.final || '').trim()) throw new Error('글이 비어 있어요.');
     const id = newKey(P('writings/' + sid));
     const up = {};
     const base = 'writings/' + sid + '/' + id + '/';
@@ -160,6 +168,28 @@ const A = {
     if (!c || !String(c).trim()) throw new Error('선생님 댓글이 있어야 답글을 남길 수 있어요.');
     await fbUpdate(path, { studentReply: reply || '', replySeen: false, replyAt: nowIso() });
     return { success: true, reply: reply || '' };
+  },
+  /** 🆕 다시 쓰기(2차 원고): 선생님 댓글을 받은 글만. 처음 낸 글(final)은 그대로 두고 rev 에 가장 새 원고를 둔다.
+   *  담벼락에 공개한 글이면 담벼락 글도 새 원고로 바꾼다(규칙이 갱신을 막으므로 내렸다가 다시 올림) */
+  async saveRevision({ writingId, text }) {
+    const path = P('writings/' + S.sid + '/' + writingId);
+    const w = await fbGet(path);
+    if (!w) throw new Error('글을 찾을 수 없어요.');
+    if (!w.teacherComment || !String(w.teacherComment).trim()) throw new Error('선생님 댓글을 받은 글만 다시 쓸 수 있어요.');
+    const t = String(text || '').trim().slice(0, 10000);
+    const before = (w.rev && w.rev.text) || w.final || '';
+    if (t.replace(/\s+/g, '') === String(before).replace(/\s+/g, '')) throw new Error('고친 곳이 없어요. 문장을 다듬어 봐요.');
+    const rev = { text: t, at: nowIso(), n: (Number(w.rev && w.rev.n) || 0) + 1 };
+    await fbUpdate(path, { rev, revSeen: false });
+    const wall = await fbGet(P('wall/' + writingId));
+    if (wall && wall.sid === S.sid) {
+      try { await fbRemove(P('wall/' + writingId)); await fbSet(P('wall/' + writingId), Object.assign({}, wall, { final: t })); } catch (e) {}
+    }
+    return { success: true, rev };
+  },
+  async markRevSeen({ writingId }) {
+    const sid = WID2SID[writingId]; if (!sid) return { success: false };
+    await fbUpdate(P('writings/' + sid + '/' + writingId), { revSeen: true }); return { success: true };
   },
   async markWritingCommentSeen({ writingId }) { await fbUpdate(P('writings/' + S.sid + '/' + writingId), { commentSeen: true }); return { success: true }; },
   async markWritingReplySeen({ writingId }) {
@@ -189,8 +219,8 @@ const A = {
     return { vocabStatus, readingStatus };
   },
   async getLoginBundle(p) {
-    const [status, settings, vocabStatus, readingStatus] = await Promise.all([A.checkTodayStatus(p), A.getSettings(), A.getVocabStatus(p), A.getReadingStatus(p)]);
-    return { status, settings, vocabStatus, readingStatus };
+    const [status, settings, vocabStatus, readingStatus, config] = await Promise.all([A.checkTodayStatus(p), A.getSettings(), A.getVocabStatus(p), A.getReadingStatus(p), A.getConfig().catch(() => null)]);
+    return { status, settings, vocabStatus, readingStatus, config };
   },
 
   /* 선생님 대시보드 */
@@ -323,6 +353,17 @@ const A = {
     return { success: true };
   },
 
+  /* 🆕 자주 쓰는 댓글 단추 (선생님이 등록한 문구, 모든 학년도 공용) */
+  async getCommentPresets() {
+    const p = (await fbGet('shared/commentPresets')) || {};
+    return { mood: toList(p.mood), writing: toList(p.writing) };
+  },
+  async saveCommentPresets({ kind, list }) {
+    if (kind !== 'mood' && kind !== 'writing') throw new Error('알 수 없는 종류예요.');
+    await fbSet('shared/commentPresets/' + kind, (list || []).map((x) => String(x).slice(0, 200)).slice(0, 12));
+    return { success: true };
+  },
+
   /* 주제 뱅크 (모든 학년도가 같이 씀) */
   async getTopicBank() {
     const b = (await fbGet('shared/topicBank')) || {};
@@ -352,7 +393,7 @@ const A = {
   async getDailyVocab({ date }) { return dailyFor('vocab', date); },
   async getDailyReading({ date }) { return dailyFor('reading', date); },
   submitVocabQuiz: (p) => gas('submitQuiz', { kind: 'vocab', date: p.date, answers: p.answers, lv: p.lv }, true),
-  submitReadingQuiz: (p) => gas('submitQuiz', { kind: 'reading', date: p.date, answers: p.answers, lv: p.lv }, true),
+  submitReadingQuiz: (p) => gas('submitQuiz', { kind: 'reading', date: p.date, answers: p.answers, lv: p.lv, summary: p.summary || '' }, true),
   regenerateDailyVocab: (p) => gas('regenerateDaily', { kind: 'vocab', date: p.date, year: Y(), lv: p.lv }, true),
   regenerateDailyReading: (p) => gas('regenerateDaily', { kind: 'reading', date: p.date, year: Y(), lv: p.lv }, true),
   /** 선생님 미리보기: 정답까지 (없으면 지금 만든다) */
@@ -410,7 +451,7 @@ const A = {
     const cfg = await A.getConfig();
     if (cfg.wallOff) throw new Error('지금은 선생님이 담벼락을 닫아 두셨어요.');
     const me = (await fbGet(P('students/' + S.sid + '/name'))) || '';
-    await fbSet(P('wall/' + writingId), { sid: S.sid, name: me, type: w.type || '', date: w.date || '', final: w.final, topic: w.topic || '', at: nowIso() });
+    await fbSet(P('wall/' + writingId), { sid: S.sid, name: me, type: w.type || '', date: w.date || '', final: (w.rev && w.rev.text) || w.final, topic: w.topic || '', at: nowIso() });
     return { success: true, public: true };
   },
   async unpublishWriting({ writingId }) { await fbRemove(P('wall/' + writingId)); return { success: true, public: false }; },

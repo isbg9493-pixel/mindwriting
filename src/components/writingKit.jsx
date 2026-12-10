@@ -2,6 +2,7 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { ROLE_STYLE, SENTENCE_GOAL } from '../lib/scaffold.js';
 import { checkParagraph, countSentences } from '../lib/sentence.js';
+import { markChanges } from '../lib/diff.js';
 
 /** 막히면 보기: 다른 주제로 쓴 모범 글. 문장마다 역할(중심·뒷받침·이어주는 말)을 색칠해서 짜임만 보여 준다 */
 export function ModelPeek({ model, focus }) {
@@ -136,6 +137,22 @@ export function GeulttongHelp({ settings, onStart }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 🆕 달라진 곳 보기: 새 글에서 고치거나 새로 쓴 문장에 색, 빠진 문장은 아래에 줄 그어 보여 준다 (학생·선생님 공용) */
+export function ChangeView({ before, after, className }) {
+  const d = markChanges(before, after);
+  return (
+    <div className={className || ''} data-changes={d.fresh}>
+      <div className="space-y-3 leading-8">
+        {d.paras.map((p, i) => <p key={i}>{p.map((x, j) => <span key={j} className={x.fresh ? 'bg-emerald-100 border-b-2 border-emerald-400 rounded px-0.5' : ''}>{x.t} </span>)}</p>)}
+      </div>
+      <p className="text-xs font-bold text-gray-400 mt-2">
+        <span className="bg-emerald-100 border-b-2 border-emerald-400 rounded px-1">고치거나 새로 쓴 문장</span> {d.fresh}개{d.gone.length > 0 && ` · 빠진 문장 ${d.gone.length}개`}
+      </p>
+      {d.gone.length > 0 && <ul className="mt-1 text-xs text-gray-400 space-y-0.5">{d.gone.map((g, i) => <li key={i} className="line-through">{g}</li>)}</ul>}
     </div>
   );
 }

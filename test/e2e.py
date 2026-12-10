@@ -84,7 +84,9 @@ def gas(body):
         yy = who.get('y') or p['year']; lv = p.get('lv') or 'mid'
         if p['kind'] == 'vocab':
             full = {'words': [{'word': f'낱말{i}', 'meaning': f'뜻{i}', 'example': f'예문{i}', 'quiz': {'question': f'문제{i}', 'options': ['가', '나', '다', '라', '마'], 'answerIndex': 1}} for i in range(5)]}
-            pub = {'words': [{**w, 'quiz': {'question': w['quiz']['question'], 'options': w['quiz']['options']}} for w in full['words']]}
+            full['review'] = [{'word': '복습낱말', 'meaning': '전에 배운 뜻', 'example': '', 'from': '2026-12-01', 'quiz': {'question': '복습 문제', 'options': ['가', '나', '다', '라', '마'], 'answerIndex': 1}}]   # 🆕 복습 문제
+            pub = {'words': [{**w, 'quiz': {'question': w['quiz']['question'], 'options': w['quiz']['options']}} for w in full['words']],
+                   'review': [{'word': r['word'], 'from': r['from'], 'quiz': {'question': r['quiz']['question'], 'options': r['quiz']['options']}} for r in full['review']]}
         else:
             paras = [f'{lv} 첫째 문단입니다.', '둘째 문단입니다.', '셋째 문단입니다.']
             skills = ['사실 확인', '중심 생각', '낱말 뜻', '추론', '구조·평가']
@@ -101,15 +103,18 @@ def gas(body):
     if a == 'submitQuiz':
         lv = p.get('lv') or 'mid'
         full = getp(f'private/daily/{who["y"]}/{p["date"]}/lv/{lv}/{p["kind"]}')
-        items = full['words'] if p['kind'] == 'vocab' else full['questions']
+        items = (full['words'] + [dict(r, review=True) for r in full.get('review', [])]) if p['kind'] == 'vocab' else full['questions']
         res = [{'question': (it['quiz']['question'] if p['kind'] == 'vocab' else it['question']), 'word': it.get('word'), 'meaning': it.get('meaning'), 'example': it.get('example'), 'explanation': it.get('explanation'), 'skill': it.get('skill', ''),
                 'options': (it['quiz']['options'] if p['kind'] == 'vocab' else it['options']), 'answerIndex': (it['quiz']['answerIndex'] if p['kind'] == 'vocab' else it['answerIndex']),
                 'studentAnswer': p['answers'][i]} for i, it in enumerate(items)]
         for r in res: r['isCorrect'] = r['studentAnswer'] == r['answerIndex']
         out = {'completed': True, 'score': sum(r['isCorrect'] for r in res), 'total': len(res), 'results': res, 'lv': lv}
+        for r, it in zip(res, items):
+            if it.get('review'): r['review'] = True
         if p['kind'] == 'reading': out.update(title=full['title'], passage=full['passage'], paragraphs=full['paragraphs'])
+        if p['kind'] == 'reading' and p.get('summary'): out['summary'] = p['summary']
         setp(f'years/{who["y"]}/quiz/{who["sid"]}/{p["date"]}/{p["kind"]}', out)
-        setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', {'score': out['score'], 'total': out['total'], 'lv': lv})
+        setp(f'years/{who["y"]}/quizSummary/{p["date"]}/{p["kind"]}/{who["sid"]}', {'score': out['score'], 'total': out['total'], 'lv': lv, **({'summary': out['summary']} if out.get('summary') else {})})
         return out
     if a == 'generateTopic':
         n = len((TREE.get('shared') or {}).get('topicArchive') or {}) + 1
@@ -157,29 +162,49 @@ async def main():
         await st.get_by_role('button', name='내 마음 전송하기 🚀').click()
         await st.get_by_text('🔤 오늘의 어휘').wait_for()
         await st.get_by_text('✏️ 퀴즈 풀러 가기').click()
-        for i in range(5): await st.locator('div.p-6').nth(i).get_by_role('button').nth(1).click()
+        await st.get_by_text('전에 배운 낱말 "복습낱말"').wait_for()   # 🆕 복습 문제가 마지막에 붙음 (뜻은 안 보임)
+        assert await st.get_by_text('전에 배운 뜻').count() == 0, '복습 낱말의 뜻이 미리 보이면 안 됨'
+        for i in range(6): await st.locator('div.p-6').nth(i).get_by_role('button').nth(1).click()
         await st.get_by_text('✅ 채점하기').click()
-        await st.get_by_text('5 / 5').wait_for()
+        await st.get_by_text('6 / 6').wait_for()
+        await st.get_by_text('🔁 복습').wait_for()
         await st.get_by_text('다음: 오늘의 독해 하러 가기').click()
         await st.get_by_text('지문 제목').first.wait_for()
         await st.get_by_text('hi 첫째 문단입니다.').wait_for()      # 선생님이 '상' 고정 → 상 지문
         await st.get_by_text('3문단').first.wait_for()
         assert await st.get_by_text('상', exact=True).count() == 0, '학생 화면에 수준이 보이면 안 됨'
         for i in range(5): await st.locator('.space-y-6 > div.p-6').nth(i).get_by_role('button').nth(0).click()
+        assert await st.get_by_role('button', name='✅ 채점하기').is_disabled(), '한 문장 요약을 써야 채점'
+        await st.locator('[data-summary]').fill('이 글은 세 문단으로 된 연습 글이다.')
         await st.get_by_text('✅ 채점하기').click()
         await st.get_by_text('5 / 5').wait_for()
+        assert TREE['years']['2026']['quizSummary'][TODAY]['reading']['s01']['summary'].startswith('이 글은'), '요약 저장'
         assert TREE['years']['2026']['quizSummary'][TODAY]['reading']['s01']['lv'] == 'hi'
         assert TREE['private']['daily']['2026'][TODAY]['lv']['hi']['vocab'], '어휘도 상 수준'
         assert 'mid' not in TREE['private']['daily']['2026'][TODAY]['lv'], '안 쓰는 수준은 안 만듦'
         await st.screenshot(path=f'{SHOTS}/s-reading.png', full_page=True)
         await st.get_by_text('학습 마치고 메뉴로 가기').click()
         await st.get_by_text('어떤 글을 써볼까?').wait_for()
-        await st.screenshot(path=f'{SHOTS}/s-menu.png')
+        # 🆕 오늘 할 일: 마음·어휘·독해는 끝, 글은 아직
+        await st.get_by_text('📋 오늘 할 일').wait_for()
+        for k, d in [('mood', '1'), ('vocab', '1'), ('reading', '1'), ('writing', '0')]:
+            assert await st.locator(f'[data-todo={k}]').get_attribute('data-done') == d, k
+        await st.wait_for_timeout(500)
+        await st.screenshot(path=f'{SHOTS}/s-menu.png', full_page=True)
         await st.get_by_role('button', name='💡 글똥누기').click()
-        await st.locator('textarea').fill('방학에는 눈썰매도 타고 책도 많이 읽고 싶다.')
+        # 🆕 너무 짧으면 낼 수 없음 (빈 글·한 줄로 MKL 받기 막기)
+        await st.locator('textarea').fill('방학 좋다.')
+        await st.get_by_text('🏃 선생님께 바로 제출하기').click()
+        await st.get_by_text('글자만 더 쓰면 낼 수 있어').first.wait_for()
+        assert len(TREE['years']['2026']['writings']['s01']) == 1, '짧은 글은 저장 안 됨'
+        await st.locator('textarea').fill('방학에는 눈썰매도 타고 책도 많이 읽고 싶다. 할머니 댁에도 가고 싶다.')
         await st.get_by_text('✨ AI 피드백 받기').click()
         await st.get_by_text('솔직해서 좋아').wait_for()
-        await st.locator('textarea').fill('방학에는 친구들과 눈썰매도 타고 책도 열 권 읽고 싶다.')
+        assert await st.get_by_text('조금 더 자세히').is_hidden(), '피드백은 3칸만, 나머지는 접힘'
+        # 🆕 띄어쓰기만 바꾸면 고친 것으로 치지 않음
+        await st.locator('textarea').fill('방학에는  눈썰매도 타고 책도 많이 읽고 싶다.  할머니 댁에도 가고 싶다.')
+        assert await st.get_by_role('button', name='✅ 최종 제출하기').is_disabled(), '띄어쓰기만 바꿈'
+        await st.locator('textarea').fill('방학에는 친구들과 눈썰매도 타고 책도 열 권 읽고 싶다. 할머니 댁에도 가고 싶다.')
         await st.get_by_text('🌏 담벼락에 공개하기').check()
         await st.get_by_text('✅ 최종 제출하기').click()
         await st.get_by_text('담벼락에도 올렸어').wait_for()
@@ -208,7 +233,10 @@ async def main():
         v = await tas.nth(1).input_value(); assert v.startswith('그 순간 나는'), v
         await st.screenshot(path=f'{SHOTS}/s-compose.png', full_page=True)
         await st.get_by_text('🔍 다음: 스스로 점검').click()
-        for cb in await st.locator('input[type=checkbox]').all(): await cb.check()
+        # 🆕 3단계: 체크 대신 문단마다 중심 문장을 눌러 찾기
+        await st.get_by_text('3단계: 중심 문장 찾기').wait_for()
+        assert await st.get_by_role('button', name='문단마다 중심 문장을 찾아 줘').is_disabled()
+        for i in range(3): await st.locator(f'[data-para="{i}"] [data-sent="0"]').click()
         await st.get_by_text('📑 한 편의 글로 모으기').click()
         full = await st.locator('textarea').input_value()
         assert full.count('\n\n') == 2, full

@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 /* 원본 index.html <style> 그대로 */
+/* MKL WORLD 공통 글꼴 짝(2026-12-11): 제목 Jua · 본문 Pretendard. Jua 는 굵기가 하나라 굵게(bold)를 겹치면 번지므로 400 으로 고정 */
+h1, h2, h3, .font-display { font-family: 'Jua', 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif; font-weight: 400 !important; letter-spacing: -0.01em; }
 body { font-family: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', sans-serif; background-color: #f9fafb; margin: 0; padding: 0; }
 .animate-fade-in { animation: fadeIn 0.4s ease-out; }
 .animate-fade-in-up { animation: fadeInUp 0.4s ease-out; }

@@ -45,6 +45,7 @@ export function studentPage(y, s) {
     return `<div class="w"><h3>${esc((t.icon || '📝') + ' ' + (t.title || w.type || '글'))}</h3>
 <div class="meta">${esc(w.date)}${w.topic ? ' · 주제: ' + esc(w.topic) : ''}</div>
 <div class="txt">${esc(w.final || w.originalDraft || '')}</div>
+${w.rev && w.rev.text ? `<div class="c" style="background:#ecfdf5">🌱 댓글을 받고 다시 쓴 글</div><div class="txt">${esc(w.rev.text)}</div>` : ''}
 ${w.teacherComment ? `<div class="c">💬 선생님: ${esc(w.teacherComment)}</div>` : ''}${w.studentReply ? `<div class="c r">↩️ 내 답글: ${esc(w.studentReply)}</div>` : ''}</div>`;
   }).join('') : '<p class="sub">쓴 글이 없어요.</p>';
   const mHtml = s.moods.length ? `<table><tr><th>날짜</th><th>마음</th><th>세기</th><th>까닭</th><th>선생님 댓글</th></tr>${s.moods.map((m) => {
@@ -54,6 +55,43 @@ ${w.teacherComment ? `<div class="c">💬 선생님: ${esc(w.teacherComment)}</d
   return page(`${s.name} · ${y}학년도 마음 쑥쑥 기록`,
     `<h1>🌱 ${esc(s.name)}의 마음 쑥쑥 기록</h1><p class="sub">${esc(y)}학년도 · 글 ${s.writings.length}편 · 감정 기록 ${s.moods.length}번</p>
 <h2>✍️ 내가 쓴 글</h2>${wHtml}<h2>💗 내 마음 기록</h2>${mHtml}`);
+}
+
+/**
+ * 🆕 학생 한 명 요약 한 장 (2026-12-11) — 상담·생활기록부 쓸 때 보려고. 선생님 화면에서 새 창으로 열고 인쇄(PDF 저장)한다.
+ * o = {y, name, from, to, writings[], moods[], skills{영역:{ok,n}}, quizDays[{date, vocab, reading}]}
+ * 숫자는 '있는 그대로'만(편수·문장 수·영역 정답률). 학생을 평가하는 문장은 만들지 않는다 — 판단은 선생님 몫.
+ */
+export function studentReport(o) {
+  const ws = (o.writings || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const ms = (o.moods || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const sent = (t) => (String(t || '').replace(/\s+/g, ' ').trim().match(/[^.!?…]+[.!?…]+["'”’)]*|[^.!?…]+$/g) || []).length;
+  const types = Object.values(WRITING_TYPES).map((t) => ({ t, n: ws.filter((w) => w.type === t.id).length })).filter((x) => x.n);
+  const long = ws.filter((w) => w.type !== 'geulttong');
+  const avg = long.length ? Math.round((long.reduce((a, w) => a + sent((w.rev && w.rev.text) || w.final), 0) / long.length) * 10) / 10 : 0;
+  const cats = Object.values(MOOD_CATEGORIES).map((c) => ({ c, n: ms.filter((m) => m.category === c.id).length }));
+  const skills = Object.keys(o.skills || {}).filter((k) => o.skills[k].n > 0);
+  const pct = (ok, n) => (n ? Math.round((ok / n) * 100) + '%' : '–');
+  const qd = o.quizDays || [];
+  const sum = (k) => { const a = qd.filter((d) => d[k]); return a.length ? pct(a.reduce((x, d) => x + d[k].score, 0), a.reduce((x, d) => x + d[k].total, 0)) + ' (' + a.length + '번)' : '–'; };
+  const body = `<p style="text-align:right" class="noprint"><button onclick="window.print()" style="font-size:15px;padding:8px 16px;border-radius:8px;border:1px solid #999;background:#fff">🖨️ 인쇄 · PDF로 저장</button></p>
+<h1>🌱 ${esc(o.name)} — 마음 쑥쑥 요약</h1><p class="sub">${esc(o.y)}학년도 · ${esc(o.from)} ~ ${esc(o.to)} · 만든 날 ${esc(new Date().toLocaleDateString('ko-KR'))}</p>
+<h2>한눈에</h2>
+<table><tr><th>글</th><td>${ws.length}편${types.length ? ' (' + types.map((x) => esc(x.t.title) + ' ' + x.n).join(' · ') + ')' : ''}</td></tr>
+<tr><th>글 길이</th><td>글똥누기를 뺀 글 평균 ${avg}문장</td></tr>
+<tr><th>다시 쓴 글</th><td>${ws.filter((w) => w.rev && w.rev.text).length}편 · 선생님 댓글 ${ws.filter((w) => w.teacherComment).length}편 · 학생 답글 ${ws.filter((w) => w.studentReply).length}편</td></tr>
+<tr><th>마음 기록</th><td>${ms.length}번 (${cats.map((x) => esc(x.c.icon + ' ' + x.c.label.replace(' 계열', '')) + ' ' + x.n).join(' · ')})</td></tr>
+<tr><th>어휘 · 독해</th><td>어휘 정답률 ${sum('vocab')} · 독해 정답률 ${sum('reading')}</td></tr>
+${skills.length ? `<tr><th>문해력 영역</th><td>${skills.map((k) => esc(k) + ' ' + pct(o.skills[k].ok, o.skills[k].n)).join(' · ')}</td></tr>` : ''}</table>
+<h2>✍️ 쓴 글</h2>${ws.length ? ws.map((w) => { const t = WRITING_TYPES[w.type] || {}; return `<div class="w"><h3>${esc((t.icon || '📝') + ' ' + (t.title || '글'))}</h3>
+<div class="meta">${esc(w.date)}${w.topic ? ' · 주제: ' + esc(w.topic) : ''}</div><div class="txt">${esc(w.final || w.originalDraft || '')}</div>
+${w.teacherComment ? `<div class="c">💬 선생님: ${esc(w.teacherComment)}</div>` : ''}${w.studentReply ? `<div class="c r">↩️ 학생 답글: ${esc(w.studentReply)}</div>` : ''}
+${w.rev && w.rev.text ? `<div class="c" style="background:#ecfdf5">🌱 다시 쓴 글</div><div class="txt">${esc(w.rev.text)}</div>` : ''}</div>`; }).join('') : '<p class="sub">이 기간에 쓴 글이 없어요.</p>'}
+<h2>💗 마음 기록</h2>${ms.length ? `<table><tr><th>날짜</th><th>마음</th><th>세기</th><th>까닭</th><th>선생님 댓글</th></tr>${ms.map((m) => { const c = MOOD_CATEGORIES[m.category] || {};
+    return `<tr><td>${esc(m.date)}</td><td>${esc((c.icon || '') + ' ' + (m.emotion || ''))}</td><td>${esc(m.intensity || '')}</td><td>${esc(m.reason)}</td><td>${esc(m.comment)}${m.studentReply ? '<br>↩️ ' + esc(m.studentReply) : ''}</td></tr>`; }).join('')}</table>` : '<p class="sub">이 기간에 남긴 마음 기록이 없어요.</p>'}
+<p class="sub" style="margin-top:24px">⚠️ 학생의 글과 마음이 담긴 개인 기록이에요. 상담·기록 용도로만 쓰고, 다 쓴 뒤에는 지워 주세요.</p>
+<style>@media print{.noprint{display:none}}</style>`;
+  return page(`${o.name} 마음 쑥쑥 요약`, body);
 }
 
 /** 내보내기 → {blob, fileName, students, writings, moods} */

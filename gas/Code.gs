@@ -139,7 +139,7 @@ function doPost(e) {
       case 'ensureDaily': result.data = ensureDaily_(w.role === 'teacher' ? String(p.year) : w.y, p.date, p.kind, p.lv); break;
       case 'getDailyFull': needTeacher_(w); result.data = ensureDailyFull_(String(p.year), p.date, p.kind, p.lv); break;
       case 'regenerateDaily': needTeacher_(w); result.data = regenerateDaily_(String(p.year), p.date, p.kind, p.lv); break;
-      case 'submitQuiz': result.data = submitQuiz_(w, p.kind, p.date, p.answers, p.lv); break;
+      case 'submitQuiz': result.data = submitQuiz_(w, p.kind, p.date, p.answers, p.lv, p.summary); break;
       case 'generateTopic': needTeacher_(w); result.data = generateTopic_(p, gradeOf_(String(p.year || currentYear_()))); break;
       default: throw new Error('알 수 없는 액션입니다.');
     }
@@ -272,6 +272,7 @@ function purgeYear_(p) {
   db_('delete', 'years/' + y);
   db_('delete', 'private/users/' + y);
   db_('delete', 'private/daily/' + y);
+  db_('delete', 'private/vocabLog/' + y);
   db_('delete', 'meta/years/' + y);
   return { success: true, year: y };
 }
@@ -477,7 +478,7 @@ function shuffleOptionsKeepingAnswer(options, answerIndex) {
   return { options: order.map(i => options[i]), answerIndex: order.indexOf(answerIndex) };
 }
 function shuffleVocabAnswers(content) {
-  content.words.forEach(w => { const s = shuffleOptionsKeepingAnswer(w.quiz.options, w.quiz.answerIndex); w.quiz.options = s.options; w.quiz.answerIndex = s.answerIndex; });
+  content.words.concat(content.review || []).forEach(w => { const s = shuffleOptionsKeepingAnswer(w.quiz.options, w.quiz.answerIndex); w.quiz.options = s.options; w.quiz.answerIndex = s.answerIndex; });
   return content;
 }
 function shuffleReadingAnswers(content) {
@@ -485,7 +486,30 @@ function shuffleReadingAnswers(content) {
   return content;
 }
 
-function generateDailyVocabContent(g, lv) {
+/* 🆕 어휘 기록장 (2026-12-11): private/vocabLog/{y}/{lv}/{date} = {words:[{word, meaning}]}
+ *  - 새 낱말을 고를 때 최근 30번에 나온 낱말은 피한다 (예전에는 며칠 뒤 같은 낱말이 또 나올 수 있었다)
+ *  - 복습: 3번 전·7번 전에 배운 낱말에서 하나씩 골라 '새 문제'를 2개 더 낸다 (배우고 잊기 전에 다시 꺼내 보기) */
+function vocabHistory_(y, lv, date) {
+  let log = null;
+  try { log = db_('get', 'private/vocabLog/' + y + '/' + lv); } catch (e) {}
+  const days = Object.keys(log || {}).filter(d => d < date).sort();
+  const wordsOf = d => ((log[d] && log[d].words) || []).filter(w => w && w.word);
+  const recent = days.slice(-30);
+  const avoid = []; recent.forEach(d => wordsOf(d).forEach(w => { if (avoid.indexOf(w.word) < 0) avoid.push(w.word); }));
+  const review = [];
+  [3, 7].forEach(back => {
+    const d = days[days.length - back] || (back === 3 ? days[days.length - 1] : days[0]);
+    if (!d) return;
+    const pool = wordsOf(d).filter(w => !review.some(r => r.word === w.word));
+    if (pool.length) review.push(Object.assign({ from: d }, pool[Math.floor(Math.random() * pool.length)]));
+  });
+  return { avoid: avoid, review: review };
+}
+function generateDailyVocabContent(g, lv, y, date) {
+  const hist = y && date ? vocabHistory_(y, lv, date) : { avoid: [], review: [] };
+  const avoidAsk = hist.avoid.length ? '\n- 다음 낱말은 최근에 이미 배웠으니 words에 다시 넣지 마세요: ' + hist.avoid.join(', ') : '';
+  const reviewAsk = avoidAsk + (hist.review.length ? '\n- 그리고 "review" 배열에 복습 문제를 ' + hist.review.length + '개 만들어 주세요. 전에 배운 다음 낱말을 새 문장 상황에서 알맞게 쓸 수 있는지 묻는 문제입니다(전에 낸 문제와 다르게): '
+    + hist.review.map(r => r.word + '(뜻: ' + r.meaning + ')').join(' / ') + '. 모양: {"word": "낱말", "quiz": {"question": "...", "options": ["보기 5개"], "answerIndex": 0}}' : '');
   const prompt = `${gradeName_(g)} 학생을 위한 오늘의 어휘 학습 자료를 만들어주세요.
 수준: ${levelDesc_(g, lv)}
 국어 교과 수준에 맞는 유익한 단어 5개를 골라, 다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
@@ -512,9 +536,15 @@ function generateDailyVocabContent(g, lv) {
 - options는 정확히 5개이며, answerIndex는 0부터 시작하는 정답 인덱스입니다
 - 오답 보기도 그럴듯하게 만들어서 변별력 있게 하세요
 - 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요
-- 예문에 사람 이름이 필요하면 대명사('나', '친구') 대신 실제 유명 연예인·운동선수 이름을 자유롭게 사용하세요 (예: 아이유, 손흥민 등). 단, 그 인물에 대한 사실적 주장, 논란이 될 수 있는 내용, 부정적인 설정은 절대 넣지 말고 그냥 이름표처럼만 사용하세요`;
+- 예문에 사람 이름이 필요하면 지어낸 이름(예: 하늘, 솔, 도윤, 서아)을 쓰세요. 실제 연예인·운동선수·유튜버 등 살아 있는 실존 인물의 이름은 쓰지 마세요${reviewAsk}`;
   const out = callGemini(prompt);
   if (!out || !Array.isArray(out.words) || !out.words.length) throw new Error('AI가 어휘를 제대로 만들지 못했어요. 다시 눌러 주세요.');
+  /* 복습 문제: 부탁한 낱말에 대한 것만, 모양이 온전한 것만 받는다 (없으면 복습 없이 진행) */
+  out.review = (Array.isArray(out.review) ? out.review : []).map(r => {
+    const src = hist.review.filter(h => r && h.word === r.word)[0];
+    if (!src || !r.quiz || !Array.isArray(r.quiz.options) || r.quiz.options.length < 2 || !(r.quiz.answerIndex >= 0 && r.quiz.answerIndex < r.quiz.options.length)) return null;
+    return { word: src.word, meaning: src.meaning, example: src.example || '', from: src.from, quiz: r.quiz };
+  }).filter(Boolean).slice(0, 2);
   return shuffleVocabAnswers(out);
 }
 
@@ -567,7 +597,7 @@ ${skills}
 - 지문은 기존 도서나 저작물을 베끼지 말고 완전히 새로 창작하세요
 - options는 정확히 5개이며, answerIndex는 0부터 시작하는 정답 인덱스입니다
 - 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요
-- 지문에 등장인물 이름이 필요하면 대명사('나', '친구') 대신 실제 유명 연예인·운동선수 이름을 자유롭게 사용하세요 (예: 아이유, 손흥민 등). 단, 그 인물에 대한 사실적 주장, 논란이 될 수 있는 내용, 부정적인 설정은 절대 넣지 말고 그냥 이름표처럼만 사용하세요`;
+- 지문에 등장인물 이름이 필요하면 지어낸 이름(예: 하늘, 솔, 도윤, 서아)을 쓰세요. 실제 연예인·운동선수·유튜버 등 살아 있는 실존 인물의 이름은 쓰지 마세요. 전기문은 교과서에 나오는 역사 인물만, 널리 알려진 사실만 다루세요`;
   let out = null;
   for (let tries = 0; tries < 2; tries++) {
     out = callGemini(prompt);
@@ -583,7 +613,10 @@ ${skills}
 }
 
 function stripVocab_(c) {
-  return { words: c.words.map(w => ({ word: w.word, meaning: w.meaning, example: w.example, quiz: { question: w.quiz.question, options: w.quiz.options } })) };
+  const out = { words: c.words.map(w => ({ word: w.word, meaning: w.meaning, example: w.example, quiz: { question: w.quiz.question, options: w.quiz.options } })) };
+  /* 복습 문제는 뜻을 보여 주지 않는다 (기억에서 꺼내 보는 문제라서) */
+  if (c.review && c.review.length) out.review = c.review.map(w => ({ word: w.word, from: w.from || '', quiz: { question: w.quiz.question, options: w.quiz.options } }));
+  return out;
 }
 function stripReading_(c) {
   const out = { title: c.title, passage: c.passage, questions: c.questions.map(q => ({ question: q.question, options: q.options, skill: q.skill || '' })) };
@@ -608,9 +641,10 @@ function ensureDailyFull_(y, date, kind, lv) {
     const again = db_('get', P.full);
     if (again) return again;
     const g = gradeOf_(y);
-    const content = kind === 'vocab' ? generateDailyVocabContent(g, lv) : generateDailyReadingContent(date, g, lv);
+    const content = kind === 'vocab' ? generateDailyVocabContent(g, lv, y, date) : generateDailyReadingContent(date, g, lv);
     content.level = lv; content.grade = g;
     db_('put', P.full, content);
+    if (kind === 'vocab') { try { db_('put', 'private/vocabLog/' + y + '/' + lv + '/' + date, { words: content.words.map(w => ({ word: w.word, meaning: w.meaning, example: w.example })) }); } catch (e) {} }
     db_('put', P.pub, kind === 'vocab' ? stripVocab_(content) : stripReading_(content));
     return content;
   } finally { lock.releaseLock(); }
@@ -625,20 +659,38 @@ function ensureDaily_(y, date, kind, lv) {
 function regenerateDaily_(y, date, kind, lv) {
   checkKind_(kind); checkDate_(date);
   const list = lv ? [checkLevel_(lv)] : LEVELS;
-  list.forEach(l => { const P = dailyPaths_(y, date, kind, l); db_('delete', P.full); db_('delete', P.pub); });
+  list.forEach(l => { const P = dailyPaths_(y, date, kind, l); db_('delete', P.full); db_('delete', P.pub); if (kind === 'vocab') { try { db_('delete', 'private/vocabLog/' + y + '/' + l + '/' + date); } catch (e) {} } });
   db_('delete', 'private/daily/' + y + '/' + date + '/' + kind);   // 예전(수준 없던) 자료도 지움
   db_('delete', 'years/' + y + '/daily/' + date + '/' + kind);
   return lv ? ensureDaily_(y, date, kind, lv) : { cleared: true };
 }
+/** 🆕 (선택) 시간 트리거용: 다음 등교일의 어휘·독해를 학생들이 쓰는 수준만큼 미리 만든다.
+ *  GAS 편집기 → 트리거 → prepareNextDay 를 매일 저녁에 돌리면, 아침에 선생님이 먼저 확인할 수 있다.
+ *  트리거를 안 걸어도 선생님 화면의 [미리 만들기] 단추로 같은 일을 할 수 있다. */
+function prepareNextDay() {
+  const y = currentYear_(); if (!y) return;
+  const d = new Date(Date.now() + 9 * 3600000); d.setUTCDate(d.getUTCDate() + 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+  const date = d.toISOString().slice(0, 10);
+  const levels = db_('get', 'years/' + y + '/levels') || {};
+  const used = { mid: true };
+  Object.keys(levels).forEach(sid => { const l = levels[sid] || {}; used[checkLevel_(l.manual || l.auto)] = true; });
+  Object.keys(used).forEach(lv => ['vocab', 'reading'].forEach(kind => { try { ensureDailyFull_(y, date, kind, lv); } catch (e) { console.warn(date, kind, lv, e.message); } }));
+}
 function gradeResults_(kind, content, answers) {
   if (kind === 'vocab') {
-    return content.words.map((w, i) => ({ word: w.word, meaning: w.meaning, example: w.example, question: w.quiz.question,
-      options: w.quiz.options, answerIndex: w.quiz.answerIndex, studentAnswer: answers[i], isCorrect: answers[i] === w.quiz.answerIndex }));
+    /* 새 낱말 5문제 + 복습 문제(있으면) — 복습은 review:true 로 표시 */
+    return content.words.concat((content.review || []).map(r => Object.assign({ isReview: true }, r))).map((w, i) => {
+      const r = { word: w.word, meaning: w.meaning, example: w.example || '', question: w.quiz.question,
+        options: w.quiz.options, answerIndex: w.quiz.answerIndex, studentAnswer: answers[i], isCorrect: answers[i] === w.quiz.answerIndex };
+      if (w.isReview) r.review = true;
+      return r;
+    });
   }
   return content.questions.map((q, i) => ({ question: q.question, options: q.options, answerIndex: q.answerIndex, skill: q.skill || '',
     explanation: q.explanation, studentAnswer: answers[i], isCorrect: answers[i] === q.answerIndex }));
 }
-function submitQuiz_(w, kind, date, answers, lv) {
+function submitQuiz_(w, kind, date, answers, lv, summary) {
   if (w.role !== 'student') throw new Error('학생만 제출할 수 있어요.');
   checkKind_(kind); checkDate_(date);
   const base = 'years/' + w.y + '/quiz/' + w.sid + '/' + date + '/' + kind;
@@ -654,9 +706,12 @@ function submitQuiz_(w, kind, date, answers, lv) {
   const out = { completed: true, score: score, total: results.length, results: results, answers: ans, at: new Date().toISOString() };
   if (level) out.lv = level;
   if (kind === 'reading') { out.title = content.title; out.passage = content.passage; if (content.paragraphs) out.paragraphs = content.paragraphs; }
+  /* 🆕 독해 한 문장 요약: 채점하지 않고 선생님 화면에만 보인다 */
+  const sum = kind === 'reading' ? String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  if (sum) out.summary = sum;
   const up = {};
   up['quiz/' + w.sid + '/' + date + '/' + kind] = out;
-  up['quizSummary/' + date + '/' + kind + '/' + w.sid] = { score: score, total: results.length, lv: level || 'mid' };
+  up['quizSummary/' + date + '/' + kind + '/' + w.sid] = sum ? { score: score, total: results.length, lv: level || 'mid', summary: sum } : { score: score, total: results.length, lv: level || 'mid' };
   db_('patch', 'years/' + w.y, up);
   try { updateLevel_(w.y, w.sid); } catch (e) {}
   return out;
