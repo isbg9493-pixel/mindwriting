@@ -65,7 +65,7 @@ function VocabStudy({ userId, today, callAPI, th, onBack, mandatory, onContinue 
           🔒 오늘의 어휘·독해 학습을 마쳐야 글쓰기 메뉴로 이동할 수 있어!
         </div>
       ) : (
-        <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기</button>
+        <button onClick={onBack} className="back-btn">← 뒤로 가기</button>
       )}
 
       {phase === 'cards' && (
@@ -250,7 +250,7 @@ function ReadingStudy({ userId, today, callAPI, th, onBack, mandatory, onContinu
           🔒 오늘의 독해 학습을 마쳐야 글쓰기 메뉴로 이동할 수 있어!
         </div>
       ) : (
-        <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기</button>
+        <button onClick={onBack} className="back-btn">← 뒤로 가기</button>
       )}
 
       {phase === 'quiz' && content && (

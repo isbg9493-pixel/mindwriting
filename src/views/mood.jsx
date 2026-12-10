@@ -203,7 +203,7 @@ function MoodDetailView({ userId, date, callAPI, th, onBack }) {
   const cs = mood && CATEGORY_STYLES[mood.category];
   return (
     <div className="animate-fade-in-up max-w-2xl mx-auto">
-      <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 메뉴로 돌아가기</button>
+      <button onClick={onBack} className="back-btn">← 메뉴로 돌아가기</button>
       {mood === undefined ? <p className="text-center text-gray-400 font-bold animate-pulse mt-10">불러오는 중...</p> : !mood ? (
         <p className="text-center text-gray-400 font-bold mt-10">{date}의 감정 기록을 찾을 수 없어요.</p>
       ) : (

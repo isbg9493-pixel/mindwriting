@@ -94,7 +94,7 @@ export function ParagraphEditor({ index, section, value, onChange, note, prevLas
         onFocus={onFocus}
         onChange={(e) => onChange(e.target.value)}
         placeholder="질문에 답하듯 내 이야기로 써 봐. 문장마다 마침표(.)를 찍어 줘."
-        className={`w-full p-4 rounded-xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 resize-y min-h-[8rem] text-base leading-relaxed`}
+        className={`w-full p-4 rounded-xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 resize-y min-h-[9.5rem] paper`}
       />
       <SentenceHints text={value} />
     </div>

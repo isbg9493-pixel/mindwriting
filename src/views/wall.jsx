@@ -129,7 +129,7 @@ function WallView({ role, userId, callAPI, th, onBack, focusWid, alertMsg }) {
 
   return (
     <div className="animate-fade-in max-w-3xl mx-auto">
-      {onBack && <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 메뉴로 돌아가기</button>}
+      {onBack && <button onClick={onBack} className="back-btn">← 메뉴로 돌아가기</button>}
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <h2 className="text-2xl font-bold">🧱 우리 반 담벼락</h2>
         {!isTeacher && (

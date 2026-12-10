@@ -358,7 +358,7 @@ function App() {
             sm:left-1/2 sm:right-auto sm:bottom-auto sm:top-24 sm:-translate-x-1/2 sm:px-6 sm:rounded-full sm:text-base sm:text-center sm:max-w-[90%] sm:w-max
             ${alertClickHandler ? 'cursor-pointer hover:bg-gray-800' : ''}`}
         >
-          <span className="flex-1 sm:flex-none">🚨 {alertText}</span>
+          <span className="flex-1 sm:flex-none">🔔 {alertText}</span>
           {alertClickHandler && <span className="font-bold underline whitespace-nowrap ml-1 flex-shrink-0">보러가기 →</span>}
         </div>
       )}
@@ -398,6 +398,7 @@ function App() {
             onOpenSurvey={(sv) => { setOpenSurvey(sv); setView('survey'); }}
             onOpenWall={(wid) => { setWallFocus(wid || null); setView('wall'); }}
             classCfg={classCfg}
+            studentName={currentUser.name}
             teacherSettings={teacherSettings}
             th={th}
           />

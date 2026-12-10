@@ -186,7 +186,7 @@ async def main():
         await st.get_by_text('학습 마치고 메뉴로 가기').click()
         await st.get_by_text('어떤 글을 써볼까?').wait_for()
         # 🆕 오늘 할 일: 마음·어휘·독해는 끝, 글은 아직
-        await st.get_by_text('📋 오늘 할 일').wait_for()
+        await st.locator('#today-todo .garden').wait_for()
         for k, d in [('mood', '1'), ('vocab', '1'), ('reading', '1'), ('writing', '0')]:
             assert await st.locator(f'[data-todo={k}]').get_attribute('data-done') == d, k
         await st.wait_for_timeout(500)
@@ -215,7 +215,7 @@ async def main():
 
         # 새 비계: 나의 일기 (생각 꺼내기 → 문단 쓰기 → 점검 → 모으기 → AI → 고쳐 쓰기)
         await st.get_by_role('button', name='📖 나의 일기').click()
-        await st.get_by_text('1단계: 생각 꺼내기').wait_for()
+        await st.locator('.step-path li.now', has_text='생각 꺼내기').wait_for()
         assert await st.get_by_text('예: 피구 경기').count() == 0, '예시가 남아 있음'
         ins = st.get_by_placeholder('떠오르는 생각을 적어 봐')
         for i, t in enumerate(['체육 시간 피구', '억울함', '침착하게']): await ins.nth(i).fill(t)
@@ -232,9 +232,9 @@ async def main():
         await st.get_by_text('문장이 2개야').first.wait_for()
         v = await tas.nth(1).input_value(); assert v.startswith('그 순간 나는'), v
         await st.screenshot(path=f'{SHOTS}/s-compose.png', full_page=True)
-        await st.get_by_text('🔍 다음: 스스로 점검').click()
+        await st.get_by_text('🔍 다음: 중심 문장 찾기').click()
         # 🆕 3단계: 체크 대신 문단마다 중심 문장을 눌러 찾기
-        await st.get_by_text('3단계: 중심 문장 찾기').wait_for()
+        await st.locator('.step-path li.now', has_text='중심 문장 찾기').wait_for()
         assert await st.get_by_role('button', name='문단마다 중심 문장을 찾아 줘').is_disabled()
         for i in range(3): await st.locator(f'[data-para="{i}"] [data-sent="0"]').click()
         await st.get_by_text('📑 한 편의 글로 모으기').click()

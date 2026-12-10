@@ -79,7 +79,7 @@ function RewriteBox({ writing, rev, callAPI, th, onSaved }) {
   };
   if (!open) {
     return (
-      <button type="button" data-rewrite onClick={() => setOpen(true)} className={`mt-3 px-5 py-3 rounded-xl text-white font-bold shadow-md ${th.primary} ${th.primaryHover}`}>
+      <button type="button" data-rewrite onClick={() => setOpen(true)} className={`block mt-4 px-5 py-3 rounded-xl text-white font-bold shadow-md ${th.primary} ${th.primaryHover}`}>
         ✏️ 선생님 말씀을 떠올리며 {rev ? '한 번 더 ' : ''}다시 쓰기
       </button>
     );
@@ -87,7 +87,7 @@ function RewriteBox({ writing, rev, callAPI, th, onSaved }) {
   return (
     <div className="mt-4 p-4 rounded-2xl bg-white border-2 border-emerald-200">
       <p className="text-sm font-bold text-emerald-700 mb-2">✏️ 다시 쓰기 — 선생님 댓글을 읽고 고치고 싶은 곳을 내 손으로 다듬어 봐. 처음 낸 글은 그대로 남아.</p>
-      <textarea data-rewrite-text value={text} onChange={(e) => setText(e.target.value)} className={`w-full h-72 p-4 rounded-xl border-2 ${th.border} focus:outline-none text-base leading-relaxed resize-y`} />
+      <textarea data-rewrite-text value={text} onChange={(e) => setText(e.target.value)} className={`w-full h-72 rounded-xl border-2 ${th.border} focus:outline-none resize-y paper`} />
       {splitParagraphs(text).map((p, i) => <SentenceHints key={i} text={p} />)}
       <div className="flex items-center justify-end gap-3 mt-3">
         {same && <span className="text-xs font-bold text-gray-400">아직 고친 곳이 없어</span>}
@@ -124,7 +124,7 @@ function WritingDetailView({ writing, th, onBack, callAPI, userId }) {
 
   return (
     <div className="animate-fade-in-up max-w-4xl mx-auto">
-      <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기</button>
+      <button onClick={onBack} className="back-btn">← 뒤로 가기</button>
       <div className={`p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
         <div className="flex items-center gap-3 mb-2">
           <div className={`p-3 rounded-xl text-3xl ${th.bgLight}`}>{typeInfo.icon}</div>
@@ -158,7 +158,7 @@ function WritingDetailView({ writing, th, onBack, callAPI, userId }) {
         {rev && (
           <div className="mt-6" data-rev-view>
             <p className="text-sm font-bold text-emerald-700 mb-2">🌱 다시 쓴 글 <span className="text-gray-400 font-normal">(처음 낸 글과 달라진 곳에 색을 칠했어)</span></p>
-            <ChangeView before={writing.final} after={rev.text} className="text-sm text-gray-900 bg-emerald-50 border border-emerald-200 p-5 rounded-2xl" />
+            <ChangeView before={writing.final} after={rev.text} className="border border-emerald-200 rounded-2xl paper" />
           </div>
         )}
 
@@ -182,7 +182,7 @@ function WritingDetailView({ writing, th, onBack, callAPI, userId }) {
           </div>
           <div>
             <p className="text-sm font-bold text-blue-700 mb-2">✅ 최종 제출본</p>
-            <div className="text-sm text-gray-900 bg-blue-50 border border-blue-200 p-5 rounded-2xl whitespace-pre-wrap shadow-inner leading-relaxed min-h-[8rem]">{writing.final || '내용 없음'}</div>
+            <div className="border border-gray-200 rounded-2xl whitespace-pre-wrap min-h-[8rem] paper">{writing.final || '내용 없음'}</div>
           </div>
         </div>
       </div>
@@ -273,7 +273,7 @@ function StudentWritingsBrowse({ userId, today, callAPI, th, onBack }) {
 
   return (
     <div className="animate-fade-in max-w-4xl mx-auto">
-      <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 메뉴로 돌아가기</button>
+      <button onClick={onBack} className="back-btn">← 메뉴로 돌아가기</button>
       <h2 className="text-2xl font-bold mb-4">🗂️ 내 글 서랍</h2>
       <GrowthPanel myWritings={myWritings} userId={userId} callAPI={callAPI} th={th} />
       <h3 className="text-lg font-bold mb-3">📂 날짜별로 다시 보기</h3>

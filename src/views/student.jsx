@@ -2,8 +2,13 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { THEMES, WRITING_TYPES, MOOD_CATEGORIES, CATEGORY_STYLES, INTENSITY_LABELS, fmtDate, parseYMD, addDays, formatDateTime } from '../lib/constants.js';
 import { MoodReplyBox } from './mood.jsx';
+import { Garden, callName } from '../components/garden.jsx';
 
-function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail, onOpenSurvey, onOpenWall , classCfg, teacherSettings }) {
+/* 글 종류마다 제 색 (아이콘 칸) — 여섯 장이 모두 같은 색이면 글자를 읽어야만 구분됐다 */
+const TYPE_TINT = { geulttong: 'bg-yellow-100', diary: 'bg-sky-100', letter: 'bg-pink-100', explanatory: 'bg-teal-100', persuasive: 'bg-orange-100', bookReport: 'bg-purple-100' };
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+
+function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting, onBrowsePast, onOpenVocab, onOpenReading, th, moodComment, moodCommentSeen, moodStudentReply, moodCommentAt, onMoodCommentSeen, onMoodReplySaved, onNotifications, onOpenMoodComment, onOpenMoodDetail, onOpenSurvey, onOpenWall , classCfg, teacherSettings , studentName }) {
   const [openSurveys, setOpenSurveys] = useState([]);
   useEffect(() => { callAPI('getMyOpenSurveys', { userId }).then(res => { if (res) setOpenSurveys(res); }); }, []);
   const [pastMoodComments, setPastMoodComments] = useState([]);
@@ -139,7 +144,7 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
   const featuredDone = featured ? todayMap[featured.id] : null;
   const openType = (type) => { const d = todayMap[type.id]; d ? onViewWriting(d) : onSelect(type.id); };
   const todo = [
-    { id: 'mood', icon: '😊', label: '마음', done: true },
+    { id: 'mood', icon: '😊', label: '마음', done: true, go: () => onOpenMoodDetail && onOpenMoodDetail(today) },
     { id: 'vocab', icon: '🔤', label: '어휘', done: vocabDone, go: onOpenVocab },
     { id: 'reading', icon: '📖', label: '독해', done: readingDone, go: onOpenReading },
     { id: 'writing', icon: '✍️', label: featured ? featured.title : '글 한 편', done: featured ? !!featuredDone : doneCount > 0,
@@ -150,20 +155,16 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
 
   return (
     <div className="mt-4 animate-fade-in">
-      <div id="today-todo" className="p-4 sm:p-5 rounded-3xl shadow-md mb-6 bg-white">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-bold">📋 오늘 할 일</h2>
-          <span className={`text-sm font-bold ${left ? 'text-gray-500' : 'text-emerald-600'}`}>{left ? `${left}개 남았어` : '오늘 할 일을 다 했어! 🎉'}</span>
+      {/* 인사 + 창가 화분(오늘 할 일) — 이 화면의 주인공 */}
+      <div id="today-todo" className="rounded-3xl shadow-md mb-6 bg-white overflow-hidden">
+        <div className="flex items-end justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+          <div>
+            <p className="text-sm font-bold text-gray-500">{(() => { const d = parseYMD(today); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`; })()}</p>
+            <h2 className="text-2xl sm:text-3xl leading-tight mt-0.5">{callName(studentName)} {left ? '오늘 화분에 꽃을 피워 볼까?' : '오늘 꽃이 다 피었어!'}</h2>
+          </div>
+          <span className={`flex-shrink-0 text-sm font-bold px-3 py-1.5 rounded-full ${left ? 'bg-gray-100 text-gray-600' : 'bg-emerald-100 text-emerald-700'}`}>{left ? `${left}개 남았어` : '모두 끝! 🎉'}</span>
         </div>
-        <div className="grid grid-cols-4 gap-2">
-          {todo.map((t) => (
-            <button key={t.id} type="button" data-todo={t.id} data-done={t.done ? '1' : '0'} disabled={!t.go} onClick={t.go}
-              className={`rounded-2xl px-2 py-3 text-center border-2 transition-all ${t.done ? 'bg-emerald-50 border-emerald-200' : `bg-white ${th.borderActive} hover:-translate-y-0.5 hover:shadow-md`}`}>
-              <span className="block text-2xl">{t.done ? '✅' : t.icon}</span>
-              <span className={`block text-sm font-bold mt-1 truncate ${t.done ? 'text-emerald-700' : 'text-gray-800'}`}>{t.label}</span>
-            </button>
-          ))}
-        </div>
+        <Garden todo={todo} />
       </div>
 
       {moodComment && moodComment.trim().length > 0 && (
@@ -195,7 +196,7 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
         <button type="button" id="today-writing" onClick={() => openType(featured)}
           className={`w-full text-left p-6 rounded-3xl shadow-lg mb-6 border-2 transition-all hover:-translate-y-1 hover:shadow-xl ${featuredDone ? 'bg-gray-50 border-gray-200' : `bg-white ${th.borderActive}`}`}>
           <span className="flex items-center gap-4">
-            <span className={`w-16 h-16 flex-shrink-0 rounded-2xl flex items-center justify-center text-4xl shadow-inner ${featuredDone ? 'bg-gray-300' : th.primary}`}>{featuredDone ? '✅' : featured.icon}</span>
+            <span className={`w-16 h-16 flex-shrink-0 rounded-2xl flex items-center justify-center text-4xl ${featuredDone ? 'bg-gray-200' : (TYPE_TINT[featured.id] || th.bgLight)}`}>{featuredDone ? '✅' : featured.icon}</span>
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-bold text-gray-500">오늘의 글</span>
               <span className="block text-2xl font-bold">{featured.title}</span>
@@ -205,35 +206,6 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
           </span>
         </button>
       )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-        <button
-          type="button"
-          onClick={onOpenVocab}
-          className={`p-6 rounded-3xl shadow-md text-left transition-all hover:-translate-y-1 hover:shadow-xl ${vocabDone ? 'bg-gray-50 border border-gray-200' : th.card}`}
-        >
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 text-3xl shadow-inner ${vocabDone ? 'bg-gray-300' : th.primary}`}>
-            {vocabDone ? '✅' : '🔤'}
-          </div>
-          <h3 className="text-xl font-bold mb-1">오늘의 어휘</h3>
-          <p className={`text-sm font-bold ${vocabDone ? 'text-blue-600' : 'text-gray-500'}`}>
-            {vocabDone ? '완료! 눌러서 결과 다시 보기' : '새 단어 5개를 배우고 퀴즈를 풀어봐'}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenReading}
-          className={`p-6 rounded-3xl shadow-md text-left transition-all hover:-translate-y-1 hover:shadow-xl ${readingDone ? 'bg-gray-50 border border-gray-200' : th.card}`}
-        >
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 text-3xl shadow-inner ${readingDone ? 'bg-gray-300' : th.primary}`}>
-            {readingDone ? '✅' : '📖'}
-          </div>
-          <h3 className="text-xl font-bold mb-1">오늘의 독해</h3>
-          <p className={`text-sm font-bold ${readingDone ? 'text-blue-600' : 'text-gray-500'}`}>
-            {readingDone ? '완료! 눌러서 결과 다시 보기' : '글을 읽고 문해력 문제를 풀어봐'}
-          </p>
-        </button>
-      </div>
 
       <div id="writing-types" className={`p-6 rounded-3xl shadow-md mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white bg-opacity-60 backdrop-blur-md`}>
         <div>
@@ -264,7 +236,7 @@ function StudentMenu({ userId, today, callAPI, alertMsg, onSelect, onViewWriting
               onClick={() => openType(type)}
               className={`${small ? 'p-4 flex items-center gap-3' : 'p-6'} rounded-3xl shadow-md text-left transition-all ${isThisTypeDone ? 'bg-gray-50 hover:bg-gray-100 cursor-pointer border border-gray-200' : `${th.card} hover:-translate-y-1 hover:shadow-xl cursor-pointer`}`}
             >
-              <div className={`${small ? 'w-11 h-11 text-2xl flex-shrink-0' : 'w-14 h-14 mb-4 text-3xl'} rounded-2xl flex items-center justify-center shadow-inner ${isThisTypeDone ? 'bg-gray-300' : th.primary}`}>
+              <div className={`${small ? 'w-11 h-11 text-2xl flex-shrink-0' : 'w-14 h-14 mb-4 text-3xl'} rounded-2xl flex items-center justify-center ${isThisTypeDone ? 'bg-gray-200' : (TYPE_TINT[type.id] || th.bgLight)}`}>
                 {isThisTypeDone ? '✅' : type.icon}
               </div>
               <div className="min-w-0">

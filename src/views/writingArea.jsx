@@ -8,6 +8,7 @@ import { WRITING_TYPES } from '../lib/constants.js';
 import { SCAFFOLDS } from '../lib/scaffold.js';
 import { splitSentences, splitParagraphs } from '../lib/sentence.js';
 import { shortMsg, reviseMsg } from '../lib/diff.js';
+import { StepPath } from '../components/garden.jsx';
 import { ModelPeek, ParagraphEditor, SentenceHints, SentenceTip, GeulttongHelp } from '../components/writingKit.jsx';
 
 const STEPS = [['plan', '1단계: 생각 꺼내기', 'bg-yellow-100 text-yellow-800'], ['compose', '2단계: 문단 쓰기', 'bg-blue-100 text-blue-800'],
@@ -94,13 +95,15 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
 
   return (
     <div className="animate-fade-in-up max-w-5xl mx-auto">
-      <button onClick={onBack} className="text-gray-500 font-bold mb-4 hover:underline flex items-center gap-1">← 뒤로 가기 <span className="text-xs font-normal text-gray-400 ml-1">(쓰던 글은 저장돼)</span></button>
+      <button onClick={onBack} className="back-btn">← 뒤로 가기 <span className="text-xs font-normal text-gray-400 ml-1">(쓰던 글은 저장돼)</span></button>
       <div className={`p-4 sm:p-6 md:p-8 rounded-3xl shadow-xl ${th.card} mb-6 border-t-8 ${th.border}`}>
         <div className="flex items-center gap-3 mb-4 flex-wrap">
           <div className={`p-3 rounded-xl text-3xl ${th.bgLight}`}>{writingInfo.icon}</div>
           <h2 className="text-2xl sm:text-3xl font-bold">{writingInfo.title}</h2>
-          {stepInfo && <span className={`ml-auto text-sm font-bold px-3 py-1 rounded-full ${stepInfo[2]}`}>{stepInfo[1]}</span>}
         </div>
+        {/* 단계 길: 지금 어디쯤인지, 얼마나 남았는지 */}
+        {sc && <StepPath current={step} steps={[{ id: 'plan', name: '생각 꺼내기' }, { id: 'compose', name: '문단 쓰기' }, { id: 'polish', name: '중심 문장 찾기' }, { id: 'draft', name: '한 편으로' }, { id: 'revising', name: '고쳐 쓰기' }]} />}
+        {stepInfo && <p className="sr-only">{stepInfo[1]}</p>}
 
         {(step === 'plan' || isGeulttong) ? (
         <div className="p-5 rounded-2xl bg-gray-50 border border-gray-100 mb-6 flex flex-col gap-3">
@@ -163,7 +166,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
             </div>
             <ModelPeek model={sc.model} focus={active} />
             <div className="flex justify-end">
-              <button onClick={goPolish} className="px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg bg-gray-800 hover:bg-gray-900 transition-transform hover:scale-105">🔍 다음: 스스로 점검</button>
+              <button onClick={goPolish} className="px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg bg-gray-800 hover:bg-gray-900 transition-transform hover:scale-105">🔍 다음: 중심 문장 찾기</button>
             </div>
           </div>
         )}
@@ -175,7 +178,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
             <div>
               <p className="font-bold text-gray-700 mb-1">📖 내 글을 처음부터 <b>소리 내어</b> 읽어 봐.</p>
               <p className="font-bold text-gray-700 mb-3">그리고 문단마다 <span className="px-1 rounded bg-yellow-100 border-b-2 border-yellow-400">중심 문장</span>을 하나씩 눌러서 찾아 줘.</p>
-              <div className="p-5 rounded-2xl bg-white border-2 border-gray-100 space-y-5 leading-9 text-gray-800">
+              <div className="rounded-2xl border-2 border-gray-100 space-y-3 paper">
                 {sc.sections.map((s, i) => {
                   const ss = splitSentences(paras[s.id]);
                   return (
@@ -214,7 +217,7 @@ function WritingArea({ type, userId, today, teacherSettings, callAPI, onComplete
               <label className="block text-sm font-bold text-gray-700 mb-2">
                 {step === 'revising' ? 'AI 편집장의 질문을 생각하며 내 손으로 고쳐 보자!' : (isGeulttong ? '여기에 자유롭게 생각을 펼쳐봐.' : '한 편의 글로 읽히도록 다듬어 봐. 문단 사이는 한 줄 비워 둬.')}
               </label>
-              <textarea className={`w-full h-80 lg:h-96 p-5 rounded-2xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 text-lg leading-relaxed resize-none`} placeholder="내용을 입력해 주세요..." value={currentText} onChange={(e) => setCurrentText(e.target.value)} />
+              <textarea className={`w-full h-80 lg:h-96 p-5 rounded-2xl border-2 ${th.border} focus:outline-none ${th.ringActive} focus:ring-4 focus:ring-opacity-30 resize-none paper`} placeholder="여기에 써 봐" value={currentText} onChange={(e) => setCurrentText(e.target.value)} />
               {!isGeulttong && draftParas.map((p, i) => <SentenceHints key={i} text={p} />)}
             </div>
             {step === 'revising' && feedback && (

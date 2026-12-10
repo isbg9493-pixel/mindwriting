@@ -39,7 +39,7 @@ async def main():
         # ── ① 학생: 댓글 받은 글 다시 쓰기 + 내 글 서랍
         st = await page_for(br, 'student', True)
         await login(st, 's01', 'abcd')
-        await st.get_by_text('📋 오늘 할 일').wait_for()
+        await st.locator('#today-todo .garden').wait_for()
         await st.get_by_role('button', name='나의 일기').click()            # 오늘 낸 글 → 글 보기
         await st.get_by_text('그때 마음을 더 자세히 써 볼까?').wait_for()
         await st.locator('[data-rewrite]').click()
@@ -126,7 +126,7 @@ async def main():
         await s3.get_by_text('평온 계열').click(); await s3.get_by_role('button', name='차분함').click()
         await s3.get_by_placeholder('편하게 한 줄로 적어봐!').fill('아침이 조용해서')
         await s3.get_by_role('button', name='내 마음 전송하기 🚀').click()
-        await s3.get_by_text('📋 오늘 할 일').wait_for()                      # 어휘·독해를 거치지 않고 메뉴로
+        await s3.locator('#today-todo .garden').wait_for()                      # 어휘·독해를 거치지 않고 메뉴로
         assert await s3.locator('[data-todo=vocab]').get_attribute('data-done') == '0'
         await s3.locator('#today-writing').get_by_text('나의 일기').wait_for()
         await s3.get_by_text('다른 글도 써 볼까?').wait_for()
@@ -137,7 +137,7 @@ async def main():
         assert await s3.get_by_text('🔒').count() == 0, '강제를 끄면 잠금 안내가 없음'
         await s3.get_by_text('← 뒤로 가기').click()
         await s3.locator('#today-writing').click()
-        await s3.get_by_text('1단계: 생각 꺼내기').wait_for()
+        await s3.locator('.step-path li.now', has_text='생각 꺼내기').wait_for()
         print('강제 끄기·오늘 할 일·오늘의 글 OK')
 
         # 다시 켜면 예전처럼 어휘부터
