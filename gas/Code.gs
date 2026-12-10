@@ -273,6 +273,7 @@ function purgeYear_(p) {
   db_('delete', 'private/users/' + y);
   db_('delete', 'private/daily/' + y);
   db_('delete', 'private/vocabLog/' + y);
+  db_('delete', 'private/readingLog/' + y);
   db_('delete', 'meta/years/' + y);
   return { success: true, year: y };
 }
@@ -416,8 +417,15 @@ function generateTopic_(p, g) {
     '\n다른 설명 없이 JSON만: {"topic":"","tips":"","questions":["","",""],"starters":["",""],"words":["","","",""]}';
   if (p.mode === 'new') {
     const examples = pickRandom_(db, 15).map(r => '- ' + r.topic).join('\n');
+    /* 🆕 이미 만들었던 주제(보관함 최근 60개)와 겹치지 않게 — 예전에는 예시 15개하고만 견줘서 비슷한 주제가 또 나올 수 있었다 */
+    let used = [];
+    try {
+      const arc = db_('get', 'shared/topicArchive') || {};
+      used = Object.keys(arc).map(k => arc[k]).filter(a => a && a.topic).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 60).map(a => String(a.topic).slice(0, 60));
+    } catch (e) {}
     prompt = '아래는 우리 반이 좋아한 글똥누기 주제들입니다. 이 분위기(엉뚱한 상상, 일상 경험, 생각해 볼 질문)를 참고해 겹치지 않는 새 주제를 하나 만들어주세요.' +
-      (keyword ? '\n이번 주제에는 "' + keyword + '"을(를) 자연스럽게 담아주세요.' : '') + '\n\n' + examples + common;
+      (keyword ? '\n이번 주제에는 "' + keyword + '"을(를) 자연스럽게 담아주세요.' : '') + '\n\n' + examples +
+      (used.length ? '\n\n[이미 쓴 주제 — 이것들과 소재도 물음도 겹치면 안 됩니다]\n' + used.map(t => '- ' + t).join('\n') : '') + common;
   } else {
     let pool = db.filter(r => exclude.indexOf(r.no) < 0);
     if (keyword) { const k = pool.filter(r => r.topic.indexOf(keyword) >= 0); if (k.length) pool = k; }
@@ -565,7 +573,22 @@ function getWeekdayFromDateString(dateStr) {
 function cleanParas_(arr) {
   return (Array.isArray(arr) ? arr : []).map(p => String(p || '').replace(/\s*\n+\s*/g, ' ').trim()).filter(Boolean);
 }
-function generateDailyReadingContent(date, g, lv) {
+/* 🆕 독해 기록장 (2026-12-11): private/readingLog/{y}/{date}/{lv} = {title, topic, genre}
+ *  새 지문을 만들 때 최근 30일 치(모든 수준)의 제목·소재를 알려 주고 겹치지 않게 한다.
+ *  예전에는 지난 지문을 기억하지 못해서 몇 주 뒤 같은 요일에 비슷한 소재가 또 나올 수 있었다. */
+function readingHistory_(y, date) {
+  let log = null;
+  try { log = db_('get', 'private/readingLog/' + y); } catch (e) {}
+  const out = [];
+  Object.keys(log || {}).filter(d => d < date).sort().slice(-30).forEach(d => Object.keys(log[d] || {}).forEach(l => {
+    const x = log[d][l] || {}, t = [x.topic, x.title].filter(Boolean).join(' / ');
+    if (t && out.indexOf(t) < 0) out.push(t);
+  }));
+  return out;
+}
+function generateDailyReadingContent(date, g, lv, y) {
+  const past = y ? readingHistory_(y, date) : [];
+  const pastAsk = past.length ? '\n- 다음은 최근에 이미 읽은 지문의 소재/제목입니다. 같은 소재·같은 인물·비슷한 줄거리는 피하고 새로운 소재로 쓰세요: ' + past.join(' | ') : '';
   const genre = READING_GENRES[getWeekdayFromDateString(date)] || READING_GENRES[1];
   const size = readingSize_(g, lv);
   const skills = LITERACY_SKILLS.map((s, i) => (i + 1) + '번 [' + s[0] + '] ' + s[1]).join('\n');
@@ -586,6 +609,7 @@ ${skills}
 다음 JSON 형식으로만 정확하게 응답하세요. 다른 설명이나 마크다운 없이 JSON만 출력하세요.
 {
   "title": "지문 제목",
+  "topic": "이 지문의 소재를 한두 낱말로 (예: 꿀벌의 춤, 세종대왕과 측우기)",
   "paragraphs": ["1문단", "2문단", "3문단"],
   "questions": [
     { "skill": "사실 확인", "question": "문제 내용", "options": ["보기1", "보기2", "보기3", "보기4", "보기5"], "answerIndex": 0, "explanation": "정답 근거 (몇 문단인지 포함)" }
@@ -597,7 +621,7 @@ ${skills}
 - 지문은 기존 도서나 저작물을 베끼지 말고 완전히 새로 창작하세요
 - options는 정확히 5개이며, answerIndex는 0부터 시작하는 정답 인덱스입니다
 - 정답 위치(answerIndex)는 문제마다 다르게 무작위로 섞어주세요
-- 지문에 등장인물 이름이 필요하면 지어낸 이름(예: 하늘, 솔, 도윤, 서아)을 쓰세요. 실제 연예인·운동선수·유튜버 등 살아 있는 실존 인물의 이름은 쓰지 마세요. 전기문은 교과서에 나오는 역사 인물만, 널리 알려진 사실만 다루세요`;
+- 지문에 등장인물 이름이 필요하면 지어낸 이름(예: 하늘, 솔, 도윤, 서아)을 쓰세요. 실제 연예인·운동선수·유튜버 등 살아 있는 실존 인물의 이름은 쓰지 마세요. 전기문은 교과서에 나오는 역사 인물만, 널리 알려진 사실만 다루세요${pastAsk}`;
   let out = null;
   for (let tries = 0; tries < 2; tries++) {
     out = callGemini(prompt);
@@ -641,10 +665,11 @@ function ensureDailyFull_(y, date, kind, lv) {
     const again = db_('get', P.full);
     if (again) return again;
     const g = gradeOf_(y);
-    const content = kind === 'vocab' ? generateDailyVocabContent(g, lv, y, date) : generateDailyReadingContent(date, g, lv);
+    const content = kind === 'vocab' ? generateDailyVocabContent(g, lv, y, date) : generateDailyReadingContent(date, g, lv, y);
     content.level = lv; content.grade = g;
     db_('put', P.full, content);
     if (kind === 'vocab') { try { db_('put', 'private/vocabLog/' + y + '/' + lv + '/' + date, { words: content.words.map(w => ({ word: w.word, meaning: w.meaning, example: w.example })) }); } catch (e) {} }
+    else { try { db_('put', 'private/readingLog/' + y + '/' + date + '/' + lv, { title: String(content.title || '').slice(0, 60), topic: String(content.topic || '').slice(0, 40) }); } catch (e) {} }
     db_('put', P.pub, kind === 'vocab' ? stripVocab_(content) : stripReading_(content));
     return content;
   } finally { lock.releaseLock(); }
@@ -659,7 +684,7 @@ function ensureDaily_(y, date, kind, lv) {
 function regenerateDaily_(y, date, kind, lv) {
   checkKind_(kind); checkDate_(date);
   const list = lv ? [checkLevel_(lv)] : LEVELS;
-  list.forEach(l => { const P = dailyPaths_(y, date, kind, l); db_('delete', P.full); db_('delete', P.pub); if (kind === 'vocab') { try { db_('delete', 'private/vocabLog/' + y + '/' + l + '/' + date); } catch (e) {} } });
+  list.forEach(l => { const P = dailyPaths_(y, date, kind, l); db_('delete', P.full); db_('delete', P.pub); if (kind === 'vocab') { try { db_('delete', 'private/vocabLog/' + y + '/' + l + '/' + date); } catch (e) {} } else { try { db_('delete', 'private/readingLog/' + y + '/' + date + '/' + l); } catch (e) {} } });
   db_('delete', 'private/daily/' + y + '/' + date + '/' + kind);   // 예전(수준 없던) 자료도 지움
   db_('delete', 'years/' + y + '/daily/' + date + '/' + kind);
   return lv ? ensureDaily_(y, date, kind, lv) : { cleared: true };

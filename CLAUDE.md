@@ -60,6 +60,7 @@ years/{y}/quizSummary/{date}/{kind}/{sid} = {score,total,lv,summary?}  교사 �
 private/users/{y}/{sid}          {id, pw(SHA-256), salt, name, mustChangePassword}
 private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/daily/{y}/{date}/{kind}). 어휘는 words[5] + review[≤2](복습 문제)
 private/vocabLog/{y}/{lv}/{date}  {words:[{word, meaning, example}]}  어휘 기록장 — 지난 낱말 피하기·복습 고르기 (GAS만)
+private/readingLog/{y}/{date}/{lv} {title, topic}  독해 기록장 — 최근 30일 지문의 제목·소재를 피해서 새로 만든다 (GAS만)
 ```
 - `sid` = 로그인 아이디를 Firebase 키로 바꾼 것 (`fbKey`: `. # $ [ ] / %` → `%XX`). api.js와 Code.gs의 함수가 **같아야 한다**.
 - 입장권(커스텀 토큰) uid: 학생 `s_{y}_{sid}`, 선생님 `teacher`. 토큰 claims: `{role, y, sid}` → 보안 규칙이 이걸로 판단.
@@ -115,6 +116,7 @@ private/vocabLog/{y}/{lv}/{date}  {words:[{word, meaning, example}]}  어휘 기
 - 독해: 최소 3문단(`paragraphs[]`, 화면에 "n문단" 표시), 5문항 = 사실 확인·중심 생각·낱말 뜻·추론·구조·평가 (`skill`). 선생님 화면에 학생별·반 전체 영역 정답률.
 - `computeLevel`(JS)과 `computeLevel_`(GAS)은 **같은 규칙**이어야 한다.
 - 🔁 **어휘 복습**(2026-12-11, GAS `vocabHistory_`): 새 낱말은 최근 30번에 나온 낱말을 피하고, 3번 전·7번 전 낱말에서 하나씩 골라 **새 복습 문제 2개**를 뒤에 붙인다(뜻은 미리 안 보여 줌, 결과에 🔁). 총점은 5 + 복습 수. 학생별 '틀린 낱말' 복습은 아직 없음(자료가 수준별 공용이라).
+- 📚 **겹치지 않게**(2026-12-11): 독해는 `readingHistory_` 가 최근 30일(모든 수준) 지문의 소재·제목을 프롬프트에 넣어 피하게 하고, 글똥누기 ✨ 새 주제는 보관함 최근 60개 주제와 겹치지 않게 한다(DB 뽑기는 화면이 최근 40개 번호를 빼 줌). 글똥누기 주제는 **선생님이 '오늘의 주제로 정하기'를 눌러야** 바뀐다(자동으로 매일 바뀌지 않음).
 - ✍️ **독해 한 문장 요약**: 5문제 뒤에 한 문장(8글자 이상)을 써야 채점. 점수에 안 들어가고 선생님 '어휘·독해·수준' 탭에 모아 보임.
 - **AI 지문·예문에 실존 인물(연예인·운동선수) 이름을 쓰지 않는다** — 지어낸 이름만. 전기문은 교과서 역사 인물의 널리 알려진 사실만.
 - 🌙 **미리 만들기**(`StudyAdmin` `premake`): [이 날 자료 모두 미리 만들기]·[다음 등교일 미리 만들기] → 학생들이 쓰는 수준(+중)의 어휘·독해를 선생님이 먼저 만들어 확인. (선택) GAS `prepareNextDay` 를 시간 트리거에 걸면 매일 저녁 자동.
