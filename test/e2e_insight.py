@@ -26,6 +26,10 @@ DEC = {
   's15': r([16, 17]), 's16': r([15, 17], q1_1=[15]), 's17': r([15, 16]), 's18': r([19], q2_1=[19]), 's19': r([18], q1_1=[18]),
 }   # s14 는 안 냄
 NOV = {'s05': r([4], self=4), 's01': r([2], q3_1=[5]), 's13': r([], self=2), 's02': r([1])}
+DEC['s01']['q3_2'] = '쉬는 시간에 싫다는데 별명을 불렀어요.'; DEC['s06']['q3_2'] = '줄 설 때 밀었어요.'
+DEC['s02']['q6_1r'] = {'s05': '체육 시간에 놀려서 속상했어. 사과해 주면 좋겠어.'}; DEC['s02']['q6_2'] = '김민서: 체육 시간에 놀려서 속상했어. 사과해 주면 좋겠어.'
+for b_ in blocks[0]['items'][:]:
+    if b_['id'] in ('q3_1', 'q6_1'): blocks[0]['items'].append({'id': b_['id'][:-1] + '2', 'type': 'text', 'of': b_['id'], 'text': b_['id'] + ' 까닭'})
 Y['survey'] = {'2026-11': sv(False), '2026-12': sv(True)}
 Y['surveyRes'] = {'2026-11': NOV, '2026-12': DEC}
 
@@ -81,6 +85,16 @@ async def main():
         assert re.search(r'설문을 안 낸 학생\s*윤채원', txt), '안 낸 학생 윤채원'
         await te.wait_for_timeout(300); await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight.png', full_page=True)
         assert txt.count('김보람 → 신지호') == 1 and '신지호 → 김보람' not in txt, '어색·불편 쪽만 따로'
+        # 📌 친구들이 고른 학생 → 이름을 누르면 누가 어떤 까닭으로 골랐는지
+        assert await te.locator('[data-why]').count() == 0
+        await te.locator('[data-insight] button', has_text='김민서').first.click()
+        wy = (await te.locator('[data-why="s05"]').inner_text()).replace('\n', ' ')
+        assert '김가람: 쉬는 시간에 싫다는데 별명을 불렀어요.' in wy and '김보람: 줄 설 때 밀었어요.' in wy and '김나은: (글 없음)' in wy, wy
+        assert '김나은: 체육 시간에 놀려서 속상했어' in wy and '김라희' in wy and await te.locator('[data-why-q]').count() == 3, wy   # 3-1 · 6-1 · 2-3(같이 논 친구는 이름만)
+        assert await te.locator('[data-focus]').count() == 1, '지도에서도 그 학생 선만'
+        await te.locator('[data-why]').scroll_into_view_if_needed(); await te.locator('[data-why]').screenshot(path=f'{e2e.SHOTS}/t-survey-why.png')
+        await te.locator('[data-why] button', has_text='닫기').click()
+        assert await te.locator('[data-why]').count() == 0 and await te.locator('[data-focus]').count() == 0
         # 🎨 긍정(초록) · 부정(주황·빨강) 색
         strokes = await te.eval_on_selector_all('#sociomap svg[role=img] > line', 'ls => ls.map(l => l.getAttribute("stroke"))')
         assert set(strokes) == {'#12805c', '#4fb58f'}, strokes
