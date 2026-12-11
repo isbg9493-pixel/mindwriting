@@ -81,6 +81,26 @@ async def main():
         assert re.search(r'설문을 안 낸 학생\s*윤채원', txt), '안 낸 학생 윤채원'
         await te.wait_for_timeout(300); await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight.png', full_page=True)
         assert txt.count('김보람 → 신지호') == 1 and '신지호 → 김보람' not in txt, '어색·불편 쪽만 따로'
+        # 🎨 긍정(초록) · 부정(주황·빨강) 색
+        strokes = await te.eval_on_selector_all('#sociomap svg[role=img] > line', 'ls => ls.map(l => l.getAttribute("stroke"))')
+        assert set(strokes) == {'#12805c', '#4fb58f'}, strokes
+        await te.locator('[data-neg]').click()
+        strokes = await te.eval_on_selector_all('#sociomap svg[role=img] > line', 'ls => ls.map(l => l.getAttribute("stroke"))')
+        assert strokes.count('#e8590c') == 3 and strokes.count('#c81e4a') == 5 and len(strokes) == 24, strokes
+        assert '겹쳐 본 선' in await te.locator('[data-shown]').inner_text()
+        # 🖨️ 인쇄·PDF: 새 창에 평면 지도 + 켜 둔 선 + 주의 글 (누르는 단추들은 빠짐)
+        async with te.context.expect_page() as pi: await te.locator('[data-print]').click()
+        pr = await pi.value; await pr.wait_for_load_state()
+        await pr.get_by_text('12월 학급살이 설문 결과').wait_for()
+        ph = await pr.content()
+        assert 'data-mode="2d"' in ph and '확인되지 않은 아이들의 의견' in ph and ph.count('stroke="#c81e4a"') >= 5 and '무리 5개' in ph.replace('</b>', '') or '무리' in ph, '인쇄 창 내용'
+        assert await pr.locator('[data-node]').count() == 19 and await pr.locator('[data-print]').is_hidden() and await pr.locator('[data-layers]').is_hidden() and await pr.locator('[data-shown]').is_visible()
+        assert await pr.evaluate('getComputedStyle(document.querySelector("[data-insight] .grid")).display') == 'grid', '인쇄 창에 화면 스타일이 옮겨짐'
+        await pr.emulate_media(media='print'); await pr.pdf(path='/tmp/insight.pdf', format='A4', print_background=True)
+        await pr.close()
+        assert await te.locator('#sociomap svg[role=img]').get_attribute('data-mode') == '3d', '인쇄 뒤 입체로 돌아옴'
+        await te.locator('[data-neg]').click()
+        assert await te.locator('#sociomap svg[role=img] > line').count() == 16
         # 겹쳐 보기
         await te.get_by_text('속상한 마음이 남은 친구 (6-1)').click()
         assert await te.locator('#sociomap svg[role=img] > line').count() == 16 + 3, '6-1 선 3개가 더해짐'

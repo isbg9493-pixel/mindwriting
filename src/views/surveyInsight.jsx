@@ -9,10 +9,12 @@ import { monthLabel } from '../lib/surveyTemplate.js';
 const W = 960, H = 620;
 const f1 = (n) => (n ? n.toFixed(1) : '-');
 /* 지도에 겹쳐 볼 수 있는 선 — 같이 논 친구는 늘 바탕에 */
+/* 색으로 긍정·부정을 가른다(2026-12-12): 긍정 = 초록·파랑 계열, 부정 = 빨강·주황 계열. 색만으로 헷갈리지 않게 선 모양(점선 간격)도 서로 다르다 */
+const C = { mutual: '#12805c', play: '#4fb58f', want: '#2f6fde', awk: '#7c5ce0', upset: '#e8590c', hard: '#c81e4a' };
 const LAYERS = [
-  { k: 'want', label: '친해지고 싶은 친구 (2-4 · 주황 = 어색·불편)', color: '#0e8fb8', dash: '2 7' },
-  { k: 'upset', label: '속상한 마음이 남은 친구 (6-1)', color: '#d4483b', dash: '9 6' },
-  { k: 'hard', label: '힘들게 한다고 고른 친구 (3-1)', color: '#9b2c6f', dash: '4 4' }
+  { k: 'want', sign: 'pos', label: '친해지고 싶은 친구 (2-4 · 보라 = 어색·불편)', color: C.want, dash: '2 7' },
+  { k: 'upset', sign: 'neg', label: '속상한 마음이 남은 친구 (6-1)', color: C.upset, dash: '9 6' },
+  { k: 'hard', sign: 'neg', label: '힘들게 한다고 고른 친구 (3-1)', color: C.hard, dash: '4 4' }
 ];
 
 function Names({ list, nm, onPick, empty }) {
@@ -37,6 +39,7 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   /* 🧊 입체: 자리는 한 번 계산해 두고, 돌리는 각도(rot)만 바꿔 다시 비춘다 */
   const pos3 = useMemo(() => layout3d(A.ids, A.mutual, A.oneWay), [A]);
   const [mode, setMode] = useState('3d');
+  const [printing, setPrinting] = useState(null);   // 🖨️ 인쇄 창(열어 둔 새 창). 인쇄용은 평면 지도로 다시 그린 뒤 그 모습을 옮긴다
   const [rot, setRot] = useState({ a: 0.6, b: -0.32 });
   const [spin, setSpin] = useState(false);
   const drag = useRef(null);
@@ -58,11 +61,37 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const tapNode = (i) => { if (Date.now() - justDragged.current < 250) return; setFocus(focus === i ? '' : i); };   // 돌리다 손을 뗀 것은 누르기로 치지 않는다
   const pick = (id) => { setFocus(focus === id ? '' : id); const el = document.getElementById('sociomap'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
 
+  /* 🖨️ 인쇄·PDF: 새 창에 지금 분석 화면(평면 지도 + 켜 둔 겹쳐 보기)을 옮겨 인쇄한다 — 브라우저 인쇄 창에서 'PDF 로 저장'. 응답은 밖으로 나가지 않는다(새 창도 이 기기 안) */
+  const rootRef = useRef(null);
+  useEffect(() => {
+    if (!printing) return undefined;
+    const t = setTimeout(() => {
+      const w = printing, el = rootRef.current;
+      try {
+        // 이 화면의 스타일을 새 창에 그대로 옮겨 적는다(새 창에서 app.css 를 다시 받아 오게 하면 늦거나 빠질 수 있다). 글꼴처럼 내용을 못 읽는 바깥 스타일만 주소로 건다
+        let links = '', rules = '';
+        Array.from(document.styleSheets).forEach((ss) => { try { rules += Array.from(ss.cssRules).map((r) => r.cssText).join('\n') + '\n'; } catch (e) { if (ss.href) links += '<link rel="stylesheet" href="' + ss.href + '">'; } });
+        const css = links + '<style>' + rules.replace(/<\/style/gi, '') + '</style>';
+        const head = '<p class="noprint" style="text-align:right;margin:0 0 12px"><button onclick="window.print()" style="font-size:15px;padding:8px 16px;border-radius:8px;border:1px solid #999;background:#fff">🖨️ 인쇄 · PDF로 저장</button></p>' +
+          '<h1 style="font-size:22px;margin:0 0 4px">' + monthLabel(month) + ' 학급살이 설문 결과</h1><p style="font-size:13px;color:#444;margin:0 0 6px">응답 ' + A.answered.length + ' / ' + A.ids.length + '명 · 뽑은 날 ' + new Date().toLocaleDateString('ko-KR') + '</p>' +
+          '<p style="font-size:12.5px;border:1px solid #d9a400;background:#fff8dc;border-radius:8px;padding:8px 10px;margin:0 0 14px">🔒 선생님만 보는 자료예요. 친구 지목은 <b>확인되지 않은 아이들의 의견</b>이에요. 학생·학부모에게 보여 주거나 밖으로 내보내지 않도록 보관에 주의해 주세요.</p>';
+        w.document.open();
+        w.document.write('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>' + monthLabel(month) + ' 학급살이 설문 결과</title>' + css +
+          '<style>body{background:#fff;margin:0;padding:18px 20px;font-family:Pretendard,sans-serif}.no-print,.noprint-live{display:none!important}section{break-inside:avoid}svg{max-height:none!important;min-width:0!important}@page{size:A4;margin:12mm}@media print{.noprint{display:none}body{padding:0}}</style></head><body>' +
+          head + (el ? el.outerHTML : '') + '</body></html>');
+        w.document.close();
+      } catch (e) { /* 새 창을 못 쓰면 조용히 */ }
+      setPrinting(null);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [printing]);
+  const doPrint = () => { const w = window.open('', '_blank'); if (w) { setFocus(''); setPrinting(w); } };   // 창은 누른 그 순간 열어야 팝업으로 막히지 않는다
+
   if (A.answered.length === 0) return <p className="text-center text-gray-400 font-bold py-10">아직 응답이 없어요. 학생들이 설문을 내면 여기에 분석이 나와요.</p>;
 
   const maxIn = Math.max(1, ...A.ids.map((i) => A.recv.play[i] || 0));
   /* 이름표 크기: 많이 골린 학생일수록 크게 */
-  const is3 = mode === '3d';
+  const is3 = mode === '3d' && !printing;
   /* 화면 자리 P[i] = {x, y, k(배율), z(깊이)} — 평면이면 k=1 */
   const P = {}; A.ids.forEach((i) => { if (is3) { const q = project(pos3[i], rot.a, rot.b, W / 2, H / 2, 236); q.x = W / 2 + (q.x - W / 2) * 1.5; P[i] = q; } else P[i] = { x: pos[i].x, y: pos[i].y, k: 1, z: 0 }; });   // 그림이 가로로 길어서 입체는 가로로 1.5배 펼친다
   const box = (i) => { const s = (0.86 + ((A.recv.play[i] || 0) / maxIn) * 0.42) * P[i].k; return { s, w: Math.max(54, nm(i).length * 15 + 18) * s, h: 28 * s }; };
@@ -82,7 +111,8 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const fx = focus && { in: A.edges.play.filter(([, t]) => t === focus).map(([f]) => f), out: A.edges.play.filter(([f]) => f === focus).map(([, t]) => t) };
 
   return (
-    <div className="space-y-6" data-insight>
+    <div className="space-y-6" data-insight ref={rootRef}>
+      <div className="flex justify-end no-print"><button type="button" data-print onClick={doPrint} className="px-4 py-2 rounded-xl text-sm font-bold bg-white border border-gray-300 hover:border-gray-500">🖨️ 인쇄 · PDF로 저장</button></div>
       {sv.open && <p className="text-sm font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2">아직 응답을 받는 중이에요({A.answered.length} / {A.ids.length}명). 마감한 뒤에 보면 더 정확해요.</p>}
 
       {/* 🕸️ 교우관계 지도 */}
@@ -91,39 +121,48 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
           <h4 className="font-bold text-lg">🕸️ {monthLabel(month)} 교우관계 지도</h4>
           <span className="text-xs text-gray-500">2-3 "자주 대화하고 같이 즐겁게 놀았던 친구"로 그렸어요</span>
           <span className="flex-1"></span>
-          <span className="inline-flex text-sm bg-gray-200 p-1 rounded-xl" data-mapmode>
+          <span className="inline-flex text-sm bg-gray-200 p-1 rounded-xl no-print" data-mapmode>
             {[['3d', '🧊 입체'], ['2d', '▦ 평면']].map(([k, l]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className={`px-3 py-1.5 rounded-lg font-bold ${mode === k ? 'bg-white shadow-sm' : 'text-gray-500'}`}>{l}</button>)}
           </span>
         </div>
-        {is3 && <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600 mb-2">
+        {is3 && <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600 mb-2 no-print">
           <span>지도를 <b>끌어서 돌려</b> 보세요. 가까운 학생은 크고 진하게, 먼 학생은 작고 흐리게 보여요.</span>
           <button type="button" onClick={() => setSpin(!spin)} aria-pressed={spin} className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${spin ? 'bg-gray-800 text-white border-gray-800' : 'bg-white border-gray-200'}`}>{spin ? '⏸ 멈추기' : '▶ 천천히 돌리기'}</button>
           <button type="button" onClick={() => { setSpin(false); setRot({ a: 0.6, b: -0.32 }); }} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-white border border-gray-200">처음 각도로</button>
         </p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-600 mb-3">
-          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="32" y2="4" stroke="#3f4a8a" strokeWidth="4" strokeLinecap="round" /></svg>서로 고름</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="26" y2="4" stroke="#9aa3b5" strokeWidth="1.5" /><path d="M26 0.5 L33 4 L26 7.5 Z" fill="#9aa3b5" /></svg>한쪽만 고름</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="32" y2="4" stroke={C.mutual} strokeWidth="4" strokeLinecap="round" /></svg>서로 고름</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="26" y2="4" stroke={C.play} strokeWidth="1.8" /><path d="M26 0.5 L33 4 L26 7.5 Z" fill={C.play} /></svg>한쪽만 고름</span>
           <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-full border-2 border-dashed border-gray-400"></span>설문을 안 낸 학생</span>
           <span>이름표가 클수록 많이 골린 학생 · 이름을 누르면 그 학생의 선만 보여요</span>
+          <span className="basis-full"></span>
+          <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: C.mutual }}>🟢 긍정 = 초록·파랑·보라 선</span>
+          <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: C.hard }}>🔴 부정 = 주황·빨강 선 (6-1 속상함 · 3-1 힘들게 함)</span>
         </div>
-        <div className="flex flex-wrap gap-2 mb-3">
+        <div className="flex flex-wrap items-center gap-2 mb-3 no-print" data-layers>
+          <span className="text-xs font-bold text-gray-500">겹쳐 보기</span>
+          <button type="button" data-neg onClick={() => { const on = !(layers.upset && layers.hard); setLayers(Object.assign({}, layers, { upset: on, hard: on })); }} className={`px-3 py-2 rounded-xl border text-sm font-bold ${layers.upset && layers.hard ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-700 border-red-200'}`}>🔴 부정적 관계 모두</button>
           {LAYERS.map((l) => (
-            <label key={l.k} className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold cursor-pointer ${layers[l.k] ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200'}`}>
+            <label key={l.k} className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold cursor-pointer ${layers[l.k] ? 'text-white' : 'bg-white text-gray-600 border-gray-200'}`} style={layers[l.k] ? { background: l.color, borderColor: l.color } : undefined}>
               <input type="checkbox" className="sr-only" checked={!!layers[l.k]} onChange={() => setLayers(Object.assign({}, layers, { [l.k]: !layers[l.k] }))} />
               <svg width="26" height="6"><line x1="1" y1="3" x2="25" y2="3" stroke={layers[l.k] ? '#fff' : l.color} strokeWidth="2.5" strokeDasharray={l.dash} /></svg>{l.label}
             </label>
           ))}
           {focus && <button type="button" onClick={() => setFocus('')} className="px-3 py-2 rounded-xl text-sm font-bold bg-indigo-100 text-indigo-800">✕ {nm(focus)} 선만 보기 끄기</button>}
         </div>
+        {LAYERS.some((l) => layers[l.k]) && <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-700 mb-2" data-shown>
+          <b>겹쳐 본 선</b>
+          {LAYERS.filter((l) => layers[l.k]).map((l) => <span key={l.k} className="inline-flex items-center gap-1.5"><svg width="30" height="8"><line x1="1" y1="4" x2="22" y2="4" stroke={l.color} strokeWidth="2.6" strokeDasharray={l.dash} /><path d="M22 0.5 L29 4 L22 7.5 Z" fill={l.color} /></svg>{l.label.split(' (')[0]}{l.k === 'want' ? ' (보라 = 어색·불편)' : ''}</span>)}
+        </p>}
         <div className="overflow-x-auto rounded-xl bg-[#f6f7fb] border border-gray-100">
           <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh', touchAction: is3 ? 'none' : 'auto', cursor: is3 ? 'grab' : 'default', userSelect: 'none' }} data-mode={mode}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onPointerCancel={onUp} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
             <defs>
-              {[['play', '#9aa3b5'], ['awk', '#d9822b']].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
+              {[['play', C.play], ['awk', C.awk]].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
             </defs>
-            {A.oneWay.map(([a, b]) => line(a, b, { id: 'play', color: '#9aa3b5', w: 1.4, op: 0.75, arrow: true }))}
-            {A.mutual.map(([a, b]) => line(a, b, { id: 'm', color: '#3f4a8a', w: 4.5, op: 0.9 }))}
-            {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => { const aw = l.k === 'want' && A.kindOf(a, b) === 'awk'; return line(a, b, { id: aw ? 'awk' : l.k, color: aw ? '#d9822b' : l.color, w: 2.4, op: 0.95, dash: l.dash, arrow: true }); }))}
+            {A.oneWay.map(([a, b]) => line(a, b, { id: 'play', color: C.play, w: 1.8, op: 0.9, arrow: true }))}
+            {A.mutual.map(([a, b]) => line(a, b, { id: 'm', color: C.mutual, w: 4.5, op: 0.9 }))}
+            {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => { const aw = l.k === 'want' && A.kindOf(a, b) === 'awk'; return line(a, b, { id: aw ? 'awk' : l.k, color: aw ? C.awk : l.color, w: l.sign === 'neg' ? 2.8 : 2.4, op: 0.95, dash: l.dash, arrow: true }); }))}
             {order.map((i) => {
               const p = P[i]; if (!p) return null;
               const n = A.recv.play[i] || 0, { s, w, h } = box(i);

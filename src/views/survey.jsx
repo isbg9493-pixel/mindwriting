@@ -4,7 +4,7 @@
  * - 응답은 선생님만 본다 (보안 규칙)
  * - 친구 고르기 문항마다 '없음·잘 모르겠음' 단추 · 2-4 는 고른 친구마다 어느 쪽인지(어색·불편 / 더 친해지고 싶음) 골라야 다음으로 (2026-12-12) */
 import { useState, useEffect, useMemo } from 'react';
-import { LIKERT, NONE, KINDS, noneOf, hasKinds, monthLabel } from '../lib/surveyTemplate.js';
+import { LIKERT, NONE, KINDS, WHY_HINT, noneOf, hasKinds, hasWhy, monthLabel } from '../lib/surveyTemplate.js';
 
 function store(key, val) {
   try {
@@ -35,22 +35,22 @@ function PickGrid({ roster, value, onChange, noneLabel }) {
 }
 
 /** 2-4: 고른 친구마다 '어색·불편' 인지 '더 친해지고 싶음' 인지(단추 둘 중 하나) + 그 친구를 고른 이유(2-5 를 친구별로 — 2026-12-12) */
-function KindRows({ ids, nameOf, value, onChange, why, onWhy, whyLabel }) {
+function KindRows({ ids, nameOf, value, onChange, why, onWhy, whyLabel, kinds }) {   // kinds = false 면 단추 없이 이유만(6-1)
   const v = value || {}, w = why || {};
   if (!ids.length) return null;
   return (
     <div className="mt-3 space-y-2" data-kinds>
-      <p className="text-sm font-bold text-gray-600">고른 친구마다 어느 쪽인지 누르고, 이유를 써 줘.</p>
+      <p className="text-sm font-bold text-gray-600">{kinds ? '고른 친구마다 어느 쪽인지 누르고, 이유를 써 줘.' : '고른 친구마다 따로 써 줘.'}</p>
       {ids.map((id) => (
         <div key={id} className="p-3 rounded-xl bg-gray-50 space-y-2" data-kind-row={id}>
           <b className="block">{nameOf(id)}</b>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {kinds && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {Object.keys(KINDS).map((k) => (
               <button key={k} type="button" aria-pressed={v[id] === k} onClick={() => onChange(Object.assign({}, v, { [id]: k }))}
                 className={`px-3 py-3 rounded-xl border-2 text-sm font-bold text-left ${v[id] === k ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-200 hover:border-indigo-300'}`}>{KINDS[k].icon} {KINDS[k].label}</button>
             ))}
-          </div>
-          <textarea value={w[id] || ''} onChange={(e) => onWhy(Object.assign({}, w, { [id]: e.target.value }))} aria-label={nameOf(id) + '을(를) 고른 이유'} placeholder={nameOf(id) + '을(를) 고른 이유 ' + (whyLabel || '(더 친하게 지내고 싶은 이유, 어색한 이유 등)')}
+          </div>}
+          <textarea value={w[id] || ''} onChange={(e) => onWhy(Object.assign({}, w, { [id]: e.target.value }))} aria-label={nameOf(id) + '을(를) 고른 이유'} placeholder={kinds ? nameOf(id) + '을(를) 고른 이유 ' + (whyLabel || '') : nameOf(id) + '에게 ' + (whyLabel || '')}
             className="w-full p-3 rounded-xl border-2 border-gray-200 bg-white focus:outline-none focus:ring-4 focus:ring-indigo-100 min-h-[4.5rem] text-base leading-relaxed" />
         </div>
       ))}
@@ -77,7 +77,7 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
   const nameOf = (id) => (roster.find((r) => r.id === id) || {}).name || '';
   const set = (k, v) => setAns((a) => Object.assign({}, a, { [k]: v }));
   const itemOf = (id) => blocks.flatMap((b) => b.items).find((x) => x.id === id);
-  const perFriend = (item) => item.type === 'text' && !!item.of && hasKinds(itemOf(item.of));   // 이 글 문항은 위 고르기에서 친구마다 쓴다(2-5)
+  const perFriend = (item) => item.type === 'text' && !!item.of && hasWhy(itemOf(item.of));   // 이 글 문항은 위 고르기에서 친구마다 쓴다(2-5, 6-2)
   const needText = (item) => {
     if (!item.of) return true;
     const p = ans[item.of] || [];
@@ -91,10 +91,10 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
     if (step >= 2 && step < total - 1) {
       for (const it of blocks[step - 2].items) {
         if (it.type === 'pick' && !(ans[it.id] && ans[it.id].length)) return it.text.split('.')[0] + '번에서 친구를 골라 줘 (없으면 "' + noneOf(it) + '").';
-        if (hasKinds(it)) {
+        if (hasWhy(it)) {
           const k = ans[it.id + 'k'] || {}, r = ans[it.id + 'r'] || {}, picked = ans[it.id].filter((id) => id !== NONE);
-          const miss = picked.find((id) => !KINDS[k[id]]); if (miss) return it.text.split('.')[0] + '번에서 ' + nameOf(miss) + ' 옆의 단추를 하나 골라 줘.';
-          const noWhy = picked.find((id) => String(r[id] || '').trim().length < 5); if (noWhy) return it.text.split('.')[0] + '번에서 ' + nameOf(noWhy) + '을(를) 고른 이유를 조금 더 자세히 써 줘.';
+          const miss = hasKinds(it) && picked.find((id) => !KINDS[k[id]]); if (miss) return it.text.split('.')[0] + '번에서 ' + nameOf(miss) + ' 옆의 단추를 하나 골라 줘.';
+          const noWhy = picked.find((id) => String(r[id] || '').trim().length < 5); if (noWhy) return it.text.split('.')[0] + '번에서 ' + nameOf(noWhy) + ' 칸을 조금 더 자세히 써 줘.';
         }
         if (perFriend(it)) continue;
         if (it.type === 'text' && needText(it) && String(ans[it.id] || '').trim().length < 5) return it.text.split('.')[0] + '번을 조금 더 자세히 써 줘.';
@@ -111,10 +111,11 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
     blocks.forEach((b) => b.items.forEach((it) => {
       if (it.type === 'pick') {
         out[it.id] = ans[it.id] || [];
-        if (hasKinds(it)) {   // 고른 친구 것만 남김: 어느 쪽인지(k) + 이유(r)
+        if (hasWhy(it)) {   // 고른 친구 것만 남김: 어느 쪽인지(k, 2-4 만) + 이유(r)
           const k = {}, r = {};
           out[it.id].forEach((id) => { if (id === NONE) return; if (KINDS[(ans[it.id + 'k'] || {})[id]]) k[id] = ans[it.id + 'k'][id]; const t = String((ans[it.id + 'r'] || {})[id] || '').trim().slice(0, 1000); if (t) r[id] = t; });
-          out[it.id + 'k'] = k; out[it.id + 'r'] = r;
+          if (hasKinds(it)) out[it.id + 'k'] = k;
+          out[it.id + 'r'] = r;
         }
       }
       else if (perFriend(it)) { const r = ans[it.of + 'r'] || {}; out[it.id] = (ans[it.of] || []).filter((id) => id !== NONE && String(r[id] || '').trim()).map((id) => nameOf(id) + ': ' + String(r[id]).trim()).join('\n').slice(0, 3000); }   // 예전 화면·백업과 맞게 한 덩어리 글로도 남김
@@ -172,7 +173,7 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
                 <p className="font-bold text-gray-800 mb-3 leading-relaxed">{it.text}</p>
                 {it.type === 'pick'
                   ? <><PickGrid roster={roster} value={ans[it.id]} onChange={(v) => set(it.id, v)} noneLabel={noneOf(it)} />
-                      {hasKinds(it) && <KindRows ids={(ans[it.id] || []).filter((id) => id !== NONE)} nameOf={nameOf} value={ans[it.id + 'k']} onChange={(v) => set(it.id + 'k', v)} why={ans[it.id + 'r']} onWhy={(v) => set(it.id + 'r', v)} />}</>
+                      {hasWhy(it) && <KindRows kinds={hasKinds(it)} whyLabel={WHY_HINT[it.id] || ''} ids={(ans[it.id] || []).filter((id) => id !== NONE)} nameOf={nameOf} value={ans[it.id + 'k']} onChange={(v) => set(it.id + 'k', v)} why={ans[it.id + 'r']} onWhy={(v) => set(it.id + 'r', v)} />}</>
                   : needText(it)
                     ? <textarea value={ans[it.id] || ''} onChange={(e) => set(it.id, e.target.value)} placeholder="보거나 겪은 일을 자세히 써 줘" className="w-full p-4 rounded-xl border-2 border-gray-200 focus:outline-none focus:ring-4 focus:ring-indigo-100 min-h-[8rem] text-base leading-relaxed" />
                     : <p className="text-sm text-gray-400 bg-gray-50 rounded-xl p-3">위에서 "없음"을 골라서 이 질문은 건너뛰어도 돼.</p>}

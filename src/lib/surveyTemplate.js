@@ -14,6 +14,9 @@ export const noneOf = (it) => (it && it.none) || NONE_LABEL;
 /** 2-4 처럼 '고른 친구마다 어느 쪽인지' 고르는 문항: item.kinds 가 있거나 id 가 q2_4 (이미 열어 둔 달에도 적용). 답은 {문항id + 'k'}: {친구: 'awk'|'close'} */
 export const KINDS = { awk: { label: '어색하거나 불편하지만 잘 지내고 싶어요', short: '어색·불편', icon: '🌱' }, close: { label: '친하지만 더 친해지고 싶어요', short: '더 친해지고 싶음', icon: '💛' } };
 export const hasKinds = (it) => !!it && it.type === 'pick' && (it.kinds === true || it.id === 'q2_4');
+/** 고른 친구마다 이유를 따로 쓰는 문항: 2-4(→2-5) 와 6-1(→6-2, 2026-12-12). item.each 가 있거나 id 가 q6_1 (이미 열어 둔 달에도 적용). 답은 {문항id + 'r'}: {친구: 글} */
+export const hasWhy = (it) => hasKinds(it) || (!!it && it.type === 'pick' && (it.each === true || it.id === 'q6_1'));
+export const WHY_HINT = { q2_4: '(더 친하게 지내고 싶은 이유, 어색한 이유 등)', q6_1: '(무슨 일 때문인지, 그 친구가 어떻게 노력하면 좋겠는지 이야기하듯)' };
 
 export const DEFAULT_SURVEY = {
   title: '학급살이 되돌아보기',
@@ -60,7 +63,7 @@ export const DEFAULT_SURVEY = {
       { id: 'q5', type: 'text', text: '5. 다른 친구를 힘들게 하는 친구는 마음이 행복하지 못한 친구입니다. 친구들을 힘들게 해 평화롭고 행복한 학급 생활을 방해하는 친구에게 마음을 바꿔 서로 행복한 친구가 될 수 있도록 도움이 되는 말을 해 주세요!' }
     ] },
     { title: '속상한 마음', items: [
-      { id: 'q6_1', type: 'pick', tone: 'hard', none: '없음', text: '6-1. 우리 반 친구들 가운데 속상한 마음이 남아 있는 친구가 있나요? (여러 명 선택 가능)' },
+      { id: 'q6_1', type: 'pick', tone: 'hard', none: '없음', each: true, text: '6-1. 우리 반 친구들 가운데 속상한 마음이 남아 있는 친구가 있나요? (여러 명 선택 가능)' },
       { id: 'q6_2', type: 'text', of: 'q6_1', text: '6-2. 그 친구와의 무슨 일 때문인지, 그 친구가 어떻게 노력을 하면 관계가 더 나아질 수 있겠는지 그 친구에게 바라는 점을 이야기하듯 적어 주세요!' }
     ] }
   ]
