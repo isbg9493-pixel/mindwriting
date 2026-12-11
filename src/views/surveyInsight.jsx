@@ -32,7 +32,7 @@ function Row({ title, hint, children }) {
 function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const [layers, setLayers] = useState({});
   const [focus, setFocus] = useState('');
-  const [why, setWhy] = useState('');   // 📌 '친구들이 고른 학생'에서 누른 학생 — 누가 어떤 까닭으로 골랐는지 펼쳐 보임
+  const [why, setWhy] = useState(null);   // 📌 '친구들이 고른 학생'에서 누른 이름 {sid, row, qs} — **그 줄의 질문(qs)에서** 누가 어떤 까닭으로 골랐는지만 그 줄 아래에 펼친다
   const names = useMemo(() => { const m = {}; (students || []).forEach((s) => { m[s.id] = s.name; }); return m; }, [students]);
   const nm = (id) => names[id] || '(지운 학생)';
   const A = useMemo(() => analyze(sv, res, prev, students), [sv, res, prev, students]);
@@ -89,16 +89,32 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const doPrint = () => { const w = window.open('', '_blank'); if (w) { setFocus(''); setPrinting(w); } };   // 창은 누른 그 순간 열어야 팝업으로 막히지 않는다
 
   /* 누른 학생을 고른 친구와 까닭: 문항마다 [고른 친구, 까닭 글, (2-4 어느 쪽)] — 친구별로 쓴 글(q..r)이 있으면 그것, 없으면 그 친구가 그 문항에 쓴 글 전체 */
-  const pickWhy = (id) => { const on = why === id ? '' : id; setWhy(on); setFocus(on); };
+  const pickWhy = (row, qs) => (id) => { const same = why && why.sid === id && why.row === row; setWhy(same ? null : { sid: id, row, qs }); setFocus(same ? '' : id); };
   const whyRows = useMemo(() => {
     if (!why) return [];
-    const items = (sv.blocks || []).flatMap((b) => b.items);
-    return items.filter((it) => it.type === 'pick').map((it) => {
+    const items = (sv.blocks || []).flatMap((b) => b.items), id = why.sid;
+    return items.filter((it) => it.type === 'pick' && why.qs.indexOf(it.id) >= 0).map((it) => {   // 누른 줄의 질문만 (3-1 줄에서 눌렀으면 3-1 까닭만)
       const txt = items.find((x) => x.of === it.id);
-      const who = Object.keys(res || {}).filter((r) => r !== why && (res[r][it.id] || []).indexOf(why) >= 0 && (res[r][it.id] || []).indexOf(NONE) < 0);
-      return { it, hasText: !!txt, who: who.map((r) => ({ r, text: String((res[r][it.id + 'r'] || {})[why] || (txt ? res[r][txt.id] : '') || '').trim(), kind: hasKinds(it) ? (res[r][it.id + 'k'] || {})[why] : '' })) };
+      const who = Object.keys(res || {}).filter((r) => r !== id && (res[r][it.id] || []).indexOf(id) >= 0 && (res[r][it.id] || []).indexOf(NONE) < 0);
+      return { it, hasText: !!txt, who: who.map((r) => ({ r, text: String((res[r][it.id + 'r'] || {})[id] || (txt ? res[r][txt.id] : '') || '').trim(), kind: hasKinds(it) ? (res[r][it.id + 'k'] || {})[id] : '' })) };
     }).filter((x) => x.who.length);
   }, [why, sv, res]);
+  /* 누른 줄 바로 아래에 펼치는 까닭 상자 */
+  const whyBox = (row) => (why && why.row === row ? (
+    <div className="mt-2 p-4 rounded-xl bg-gray-50 border-2 border-gray-300" data-why={why.sid} data-why-row={row}>
+      <div className="flex items-center gap-2 mb-2"><b className="text-base">{nm(why.sid)}</b><span className="text-sm text-gray-600">을(를) 고른 친구와 까닭</span><span className="flex-1"></span><button type="button" onClick={() => { setWhy(null); setFocus(''); }} className="no-print px-2.5 py-1 rounded-lg text-sm font-bold bg-white border border-gray-300">✕ 닫기</button></div>
+      {whyRows.length === 0 && <p className="text-sm text-gray-500">이 질문에서 이 학생을 고른 친구가 없어요.</p>}
+      {whyRows.map(({ it, who, hasText }) => (
+        <div key={it.id} className="mt-3 first:mt-0" data-why-q={it.id}>
+          <p className="text-sm font-bold mb-1"><span className={`text-xs px-1.5 py-0.5 rounded mr-1 ${TONE[it.tone] ? TONE[it.tone].cls : ''}`}>{it.id.replace('q', '').replace('_', '-')} {TONE[it.tone] ? TONE[it.tone].label : ''}</span>{who.length}명</p>
+          {hasText
+            ? who.map((x) => <p key={x.r} className="text-sm text-gray-800 bg-white rounded-lg px-3 py-2 mb-1 border border-gray-200"><b className="text-gray-600">{nm(x.r)}{KINDS[x.kind] ? ' · ' + KINDS[x.kind].short : ''}:</b> {x.text || <span className="text-gray-400">(글 없음)</span>}</p>)
+            : <p className="text-sm text-gray-800">{who.map((x) => nm(x.r)).join(', ')}</p>}
+        </div>
+      ))}
+      <p className="text-xs text-gray-500 mt-3">친구들이 쓴 글 그대로예요 — 확인되지 않은 의견이니 상담·관찰로 확인해 주세요.</p>
+    </div>
+  ) : null);
 
   if (A.answered.length === 0) return <p className="text-center text-gray-400 font-bold py-10">아직 응답이 없어요. 학생들이 설문을 내면 여기에 분석이 나와요.</p>;
 
@@ -225,29 +241,15 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
         {/* 지목 */}
         <section className="rounded-2xl bg-white border border-gray-200 p-5">
           <h4 className="font-bold mb-1">📌 친구들이 고른 학생</h4>
-          <p className="text-xs text-gray-500 mb-2">숫자는 그 학생을 고른 친구 수예요. <b>이름을 누르면</b> 누가 어떤 까닭으로 골랐는지 아래에 펼쳐져요.</p>
-          {why && (
-            <div className="mb-3 p-4 rounded-xl bg-gray-50 border-2 border-gray-300" data-why={why}>
-              <div className="flex items-center gap-2 mb-2"><b className="text-base">{nm(why)}</b><span className="text-sm text-gray-600">을(를) 고른 친구와 까닭</span><span className="flex-1"></span><button type="button" onClick={() => pickWhy(why)} className="no-print px-2.5 py-1 rounded-lg text-sm font-bold bg-white border border-gray-300">✕ 닫기</button></div>
-              {whyRows.length === 0 && <p className="text-sm text-gray-500">이 달에는 이 학생을 고른 친구가 없어요.</p>}
-              {whyRows.map(({ it, who, hasText }) => (
-                <div key={it.id} className="mt-3 first:mt-0" data-why-q={it.id}>
-                  <p className="text-sm font-bold mb-1"><span className={`text-xs px-1.5 py-0.5 rounded mr-1 ${TONE[it.tone] ? TONE[it.tone].cls : ''}`}>{it.id.replace('q', '').replace('_', '-')} {TONE[it.tone] ? TONE[it.tone].label : ''}</span>{who.length}명 <span className="font-normal text-gray-500 text-xs">{it.text.replace(/^\S+\s/, '').split('?')[0].slice(0, 46)}…</span></p>
-                  {hasText
-                    ? who.map((x) => <p key={x.r} className="text-sm text-gray-800 bg-white rounded-lg px-3 py-2 mb-1 border border-gray-200"><b className="text-gray-600">{nm(x.r)}{KINDS[x.kind] ? ' · ' + KINDS[x.kind].short : ''}:</b> {x.text || <span className="text-gray-400">(글 없음)</span>}</p>)
-                    : <p className="text-sm text-gray-800">{who.map((x) => nm(x.r)).join(', ')}</p>}
-                </div>
-              ))}
-              <p className="text-xs text-gray-500 mt-3">친구들이 쓴 글 그대로예요 — 확인되지 않은 의견이니 상담·관찰로 확인해 주세요. 친구마다 따로 쓰기 전(2026-12-12 전) 응답은 그 친구가 그 문항에 쓴 글 전체가 보여요.</p>
-            </div>
-          )}
-          <Row title={`여러 친구가 힘들게 한다고 고른 학생 (3-1, ${A.hardMin}명 이상)`}><Names list={A.hard} nm={nm} onPick={pickWhy} /></Row>
-          {A.hardFew.length > 0 && <Row title={`3-1에서 ${A.hardMin}명보다 적게 고른 학생`}><Names list={A.hardFew} nm={nm} onPick={pickWhy} /></Row>}
-          <Row title="도움·관심이 필요하다고 고른 학생 (4-1)"><Names list={A.care} nm={nm} onPick={pickWhy} /></Row>
-          <Row title="칭찬으로 고른 학생 (1-1 존중 + 2-1 좋아짐)"><Names list={A.praise.slice(0, 8)} nm={nm} onPick={pickWhy} /></Row>
-          {A.enough && <Row title="칭찬 문항에서 아직 한 번도 고르지 않은 학생" hint="좋은 점을 찾아 말해 줄 기회예요."><Names list={A.noPraise} nm={nm} onPick={pickWhy} empty="모든 학생이 한 번 이상 골렸어요" /></Row>}
+          <p className="text-xs text-gray-500 mb-2">숫자는 그 학생을 고른 친구 수예요. <b>이름을 누르면</b> 그 질문에서 누가 어떤 까닭으로 골랐는지 바로 아래에 펼쳐져요.</p>
+          <Row title={`여러 친구가 힘들게 한다고 고른 학생 (3-1, ${A.hardMin}명 이상)`}><Names list={A.hard} nm={nm} onPick={pickWhy('hard', ['q3_1'])} />{whyBox('hard')}</Row>
+          {A.hardFew.length > 0 && <Row title={`3-1에서 ${A.hardMin}명보다 적게 고른 학생`}><Names list={A.hardFew} nm={nm} onPick={pickWhy('hardFew', ['q3_1'])} />{whyBox('hardFew')}</Row>}
+          <Row title="도움·관심이 필요하다고 고른 학생 (4-1)"><Names list={A.care} nm={nm} onPick={pickWhy('care', ['q4_1'])} />{whyBox('care')}</Row>
+          <Row title="칭찬으로 고른 학생 (1-1 존중 + 2-1 좋아짐)"><Names list={A.praise.slice(0, 8)} nm={nm} onPick={pickWhy('praise', ['q1_1', 'q2_1'])} />{whyBox('praise')}</Row>
+          {A.enough && <Row title="칭찬 문항에서 아직 한 번도 고르지 않은 학생" hint="좋은 점을 찾아 말해 줄 기회예요."><Names list={A.noPraise} nm={nm} onPick={pick} empty="모든 학생이 한 번 이상 골렸어요" /></Row>}
           {prev && <Row title={`${monthLabel(prevMonth)}보다 3-1 지목이 2명 이상 달라진 학생`}>
-            {A.change.length ? <span className="flex flex-wrap gap-1.5">{A.change.map((x) => <button key={x.sid} type="button" onClick={() => pickWhy(x.sid)} className={`px-2 py-1 rounded-lg border text-sm font-bold ${x.now > x.was ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}>{nm(x.sid)} {x.was} → {x.now}</button>)}</span> : <span className="text-gray-400">없음</span>}
+            {A.change.length ? <span className="flex flex-wrap gap-1.5">{A.change.map((x) => <button key={x.sid} type="button" onClick={() => pickWhy('change', ['q3_1'])(x.sid)} className={`px-2 py-1 rounded-lg border text-sm font-bold ${x.now > x.was ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}>{nm(x.sid)} {x.was} → {x.now}</button>)}</span> : <span className="text-gray-400">없음</span>}
+            {whyBox('change')}
           </Row>}
         </section>
 

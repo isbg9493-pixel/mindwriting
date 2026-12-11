@@ -85,14 +85,23 @@ async def main():
         assert re.search(r'설문을 안 낸 학생\s*윤채원', txt), '안 낸 학생 윤채원'
         await te.wait_for_timeout(300); await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight.png', full_page=True)
         assert txt.count('김보람 → 신지호') == 1 and '신지호 → 김보람' not in txt, '어색·불편 쪽만 따로'
-        # 📌 친구들이 고른 학생 → 이름을 누르면 누가 어떤 까닭으로 골랐는지
+        # 📌 친구들이 고른 학생 → 이름을 누르면 **그 줄의 질문에서** 누가 어떤 까닭으로 골랐는지만 (다른 질문 것은 안 나옴)
         assert await te.locator('[data-why]').count() == 0
-        await te.locator('[data-insight] button', has_text='김민서').first.click()
+        await te.locator('[data-insight] button', has_text='김민서').first.click()        # 3-1 줄의 김민서
         wy = (await te.locator('[data-why="s05"]').inner_text()).replace('\n', ' ')
+        assert await te.locator('[data-why]').get_attribute('data-why-row') == 'hard' and await te.locator('[data-why-q]').count() == 1 and await te.locator('[data-why-q="q3_1"]').count() == 1
         assert '김가람: 쉬는 시간에 싫다는데 별명을 불렀어요.' in wy and '김보람: 줄 설 때 밀었어요.' in wy and '김나은: (글 없음)' in wy, wy
-        assert '김나은: 체육 시간에 놀려서 속상했어' in wy and '김라희' in wy and await te.locator('[data-why-q]').count() == 3, wy   # 3-1 · 6-1 · 2-3(같이 논 친구는 이름만)
+        assert '체육 시간에 놀려서' not in wy and '김라희' not in wy and '6-1' not in wy, '6-1·2-3 까닭은 3-1 줄에 안 나옴: ' + wy
         assert await te.locator('[data-focus]').count() == 1, '지도에서도 그 학생 선만'
         await te.locator('[data-why]').scroll_into_view_if_needed(); await te.locator('[data-why]').screenshot(path=f'{e2e.SHOTS}/t-survey-why.png')
+        # 다른 줄(4-1 도움 필요)의 유재석 → 그 줄 아래로 옮겨 가고 4-1 것만
+        await te.locator('[data-insight] button', has_text='유재석').filter(has_text='2명').click()
+        assert await te.locator('[data-why]').count() == 1 and await te.locator('[data-why]').get_attribute('data-why-row') == 'care' and await te.locator('[data-why-q="q4_1"]').count() == 1
+        w2 = (await te.locator('[data-why="s13"]').inner_text()).replace('\n', ' ')
+        assert '김가람' in w2 and '김라희' in w2 and '2명' in w2, w2
+        # 칭찬 줄은 1-1·2-1 두 질문
+        await te.locator('[data-insight] button', has_text='박서준').filter(has_text='2명').click()
+        assert await te.locator('[data-why]').get_attribute('data-why-row') == 'praise' and await te.locator('[data-why-q]').count() == 2
         await te.locator('[data-why] button', has_text='닫기').click()
         assert await te.locator('[data-why]').count() == 0 and await te.locator('[data-focus]').count() == 0
         # 🎨 긍정(초록) · 부정(주황·빨강) 색
