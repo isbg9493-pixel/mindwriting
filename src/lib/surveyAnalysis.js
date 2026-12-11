@@ -77,6 +77,9 @@ export function analyze(sv, res, prev, students) {
   const care = list(R.care, 1);
   const up = splitMutual(E.upset);
   const want = splitMutual(E.want);
+  /* 2-4 에서 '어색하거나 불편하지만 잘 지내고 싶다'고 고른 선 (2026-12-12 부터 친구마다 고름 — 예전 응답에는 없다) */
+  const kindOf = (a, b) => ((res[a] || {})[Q.want + 'k'] || {})[b] || '';
+  const awk = E.want.filter(([a, b]) => kindOf(a, b) === 'awk');
   const praise = {}; ids.forEach((i) => { const n = (R.respect[i] || 0) + (R.better[i] || 0); if (n) praise[i] = n; });
   const noPraise = enough ? ids.filter((i) => !praise[i]) : [];
 
@@ -102,7 +105,7 @@ export function analyze(sv, res, prev, students) {
     ids, answered, missing, enough, edges: E, recv: R, sent,
     mutual: play.mutual, oneWay: play.oneWay, mutualOf, groups, grouped,
     unchosen, noMutual, pickedNone, hard, hardFew, hardMin, care,
-    upsetMutual: up.mutual, upsetOne: up.oneWay, wantMutual: want.mutual, wantOne: want.oneWay,
+    upsetMutual: up.mutual, upsetOne: up.oneWay, wantMutual: want.mutual, wantOne: want.oneWay, awk, kindOf,
     praise: list(praise, 1), noPraise,
     selfAvg, prevAvg, lowSelf, dropSelf, items, lowItems: ranked.slice(0, 3), highItems: ranked.slice(-3).reverse(),
     classSelf: avg(answered.map((i) => selfAvg[i])), change

@@ -1,9 +1,10 @@
 /* 🆕 학급살이 되돌아보기 — 학생 화면 (월말 설문)
  * - 이름 고르기 없음(로그인으로 앎), 친구 고르기에서 나는 빠짐, "없음"을 고르면 이유 쓰기는 안 해도 됨
  * - 제출하면 고칠 수 없음 → 마지막에 한 번 더 확인. 쓰는 중엔 기기에 자동 저장
- * - 응답은 선생님만 본다 (보안 규칙) */
+ * - 응답은 선생님만 본다 (보안 규칙)
+ * - 친구 고르기 문항마다 '없음·잘 모르겠음' 단추 · 2-4 는 고른 친구마다 어느 쪽인지(어색·불편 / 더 친해지고 싶음) 골라야 다음으로 (2026-12-12) */
 import { useState, useEffect, useMemo } from 'react';
-import { LIKERT, NONE, monthLabel } from '../lib/surveyTemplate.js';
+import { LIKERT, NONE, KINDS, noneOf, hasKinds, monthLabel } from '../lib/surveyTemplate.js';
 
 function store(key, val) {
   try {
@@ -33,6 +34,28 @@ function PickGrid({ roster, value, onChange, noneLabel }) {
   );
 }
 
+/** 2-4: 고른 친구마다 '어색·불편' 인지 '더 친해지고 싶음' 인지 — 한 줄에 한 친구, 단추 둘 중 하나 */
+function KindRows({ ids, nameOf, value, onChange }) {
+  const v = value || {};
+  if (!ids.length) return null;
+  return (
+    <div className="mt-3 space-y-2" data-kinds>
+      <p className="text-sm font-bold text-gray-600">고른 친구마다 어느 쪽인지 눌러 줘.</p>
+      {ids.map((id) => (
+        <div key={id} className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-xl bg-gray-50" data-kind-row={id}>
+          <b className="sm:w-20 shrink-0">{nameOf(id)}</b>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+            {Object.keys(KINDS).map((k) => (
+              <button key={k} type="button" aria-pressed={v[id] === k} onClick={() => onChange(Object.assign({}, v, { [id]: k }))}
+                className={`px-3 py-3 rounded-xl border-2 text-sm font-bold text-left ${v[id] === k ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-700 border-gray-200 hover:border-indigo-300'}`}>{KINDS[k].icon} {KINDS[k].label}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
   const key = 'ms_survey_' + userId + '_' + survey.month;
   const saved = useMemo(() => store(key), []);
@@ -49,6 +72,7 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
   useEffect(() => { store(key, { step, ans }); }, [step, ans]);
   useEffect(() => { window.scrollTo(0, 0); setErr(''); }, [step]);
 
+  const nameOf = (id) => (roster.find((r) => r.id === id) || {}).name || '';
   const set = (k, v) => setAns((a) => Object.assign({}, a, { [k]: v }));
   const needText = (item) => {
     if (!item.of) return true;
@@ -62,7 +86,8 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
     }
     if (step >= 2 && step < total - 1) {
       for (const it of blocks[step - 2].items) {
-        if (it.type === 'pick' && !(ans[it.id] && ans[it.id].length)) return it.text.split('.')[0] + '번에서 친구를 골라 줘' + (it.none ? ' (없으면 "' + it.none + '")' : '') + '.';
+        if (it.type === 'pick' && !(ans[it.id] && ans[it.id].length)) return it.text.split('.')[0] + '번에서 친구를 골라 줘 (없으면 "' + noneOf(it) + '").';
+        if (hasKinds(it)) { const k = ans[it.id + 'k'] || {}, miss = ans[it.id].find((id) => id !== NONE && !KINDS[k[id]]); if (miss) return it.text.split('.')[0] + '번에서 ' + nameOf(miss) + ' 옆의 단추를 하나 골라 줘.'; }
         if (it.type === 'text' && needText(it) && String(ans[it.id] || '').trim().length < 5) return it.text.split('.')[0] + '번을 조금 더 자세히 써 줘.';
       }
     }
@@ -75,14 +100,16 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
     setBusy(true);
     const out = { self: self.map((_, i) => Number((ans.self || [])[i]) || 0) };
     blocks.forEach((b) => b.items.forEach((it) => {
-      if (it.type === 'pick') out[it.id] = ans[it.id] || [];
+      if (it.type === 'pick') {
+        out[it.id] = ans[it.id] || [];
+        if (hasKinds(it)) { const k = {}; out[it.id].forEach((id) => { if (id !== NONE && KINDS[(ans[it.id + 'k'] || {})[id]]) k[id] = ans[it.id + 'k'][id]; }); out[it.id + 'k'] = k; }   // 고른 친구 것만 남김
+      }
       else out[it.id] = needText(it) ? String(ans[it.id] || '').trim().slice(0, 3000) : '';
     }));
     const res = await callAPI('submitSurvey', { userId, month: survey.month, answers: out });
     setBusy(false);
     if (res) { store(key, null); onDone(); }
   };
-  const nameOf = (id) => (roster.find((r) => r.id === id) || {}).name || '';
 
   return (
     <div className="animate-fade-in-up max-w-3xl mx-auto">
@@ -130,7 +157,8 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
               <div key={it.id}>
                 <p className="font-bold text-gray-800 mb-3 leading-relaxed">{it.text}</p>
                 {it.type === 'pick'
-                  ? <PickGrid roster={roster} value={ans[it.id]} onChange={(v) => set(it.id, v)} noneLabel={it.none} />
+                  ? <><PickGrid roster={roster} value={ans[it.id]} onChange={(v) => set(it.id, v)} noneLabel={noneOf(it)} />
+                      {hasKinds(it) && <KindRows ids={(ans[it.id] || []).filter((id) => id !== NONE)} nameOf={nameOf} value={ans[it.id + 'k']} onChange={(v) => set(it.id + 'k', v)} />}</>
                   : needText(it)
                     ? <textarea value={ans[it.id] || ''} onChange={(e) => set(it.id, e.target.value)} placeholder="보거나 겪은 일을 자세히 써 줘" className="w-full p-4 rounded-xl border-2 border-gray-200 focus:outline-none focus:ring-4 focus:ring-indigo-100 min-h-[8rem] text-base leading-relaxed" />
                     : <p className="text-sm text-gray-400 bg-gray-50 rounded-xl p-3">위에서 "없음"을 골라서 이 질문은 건너뛰어도 돼.</p>}
@@ -146,7 +174,7 @@ function SurveyForm({ userId, survey, callAPI, th, onDone, onBack }) {
             <div className="text-sm bg-gray-50 rounded-2xl p-4 space-y-2">
               <p>자기평가 평균: <b>{(self.reduce((s, _, i) => s + (Number((ans.self || [])[i]) || 0), 0) / (self.length || 1)).toFixed(1)}</b> / 5</p>
               {blocks.map((b) => b.items.filter((it) => it.type === 'pick').map((it) => (
-                <p key={it.id}><span className="text-gray-500">{it.text.split('.')[0]}.</span> {(ans[it.id] || []).map((id) => (id === NONE ? it.none : nameOf(id))).join(', ') || '-'}</p>
+                <p key={it.id}><span className="text-gray-500">{it.text.split('.')[0]}.</span> {(ans[it.id] || []).map((id) => (id === NONE ? noneOf(it) : nameOf(id) + (hasKinds(it) && KINDS[(ans[it.id + 'k'] || {})[id]] ? ' (' + KINDS[ans[it.id + 'k'][id]].short + ')' : ''))).join(', ') || '-'}</p>
               )))}
             </div>
           </div>

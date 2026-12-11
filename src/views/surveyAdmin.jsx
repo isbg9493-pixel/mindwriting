@@ -2,7 +2,7 @@
  * 월별 열기·마감 · 반 전체 요약 · 🔎 결과 분석(교우관계 지도, 마감하면 바로 열림 — surveyInsight.jsx) · 학생별 달마다 비교 · 응답 원문 · 문항 고치기 · 응답 지우기
  * 친구 지목은 "확인되지 않은 의견"이라는 안내를 늘 함께 보여 준다 */
 import { useState, useEffect, useMemo } from 'react';
-import { DEFAULT_SURVEY, NONE, TONE, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
+import { DEFAULT_SURVEY, NONE, TONE, KINDS, hasKinds, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
 import { SurveyInsight } from './surveyInsight.jsx';
 
 const avg = (arr) => { const v = arr.filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
@@ -204,7 +204,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                       return (
                         <div key={it.id} className="mb-3">
                           <p className="text-xs font-bold mb-1"><span className={`px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.id.replace('q', '').replace('_', '-')} {TONE[it.tone].label}</span> {rows.length}명</p>
-                          {textId && rows.map((r) => <p key={r} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 mb-1"><b className="text-gray-500">{nm(r)}:</b> {res[r][textId.id] || '(글 없음)'}</p>)}
+                          {textId && rows.map((r) => <p key={r} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 mb-1"><b className="text-gray-500">{nm(r)}{hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[sid]] ? ' · ' + KINDS[res[r][it.id + 'k'][sid]].short : ''}:</b> {res[r][textId.id] || '(글 없음)'}</p>)}
                         </div>
                       );
                     })}
@@ -222,7 +222,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                   <summary className="font-bold cursor-pointer">{nm(r)} <span className="text-xs text-gray-400 font-normal">자기평가 {fmt(avg(res[r].self || []))} · {String(res[r].at || '').slice(0, 10)}</span></summary>
                   <div className="mt-3 space-y-2 text-sm">
                     {(sv.blocks || []).flatMap((b) => b.items).map((it) => (
-                      <div key={it.id}><p className="text-gray-500 text-xs">{it.text}</p><p className="text-gray-800">{it.type === 'pick' ? (res[r][it.id] || []).map(nm).join(', ') || '-' : (res[r][it.id] || '-')}</p></div>
+                      <div key={it.id}><p className="text-gray-500 text-xs">{it.text}</p><p className="text-gray-800">{it.type === 'pick' ? (res[r][it.id] || []).map((id) => nm(id) + (hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[id]] ? ' (' + KINDS[res[r][it.id + 'k'][id]].short + ')' : '')).join(', ') || '-' : (res[r][it.id] || '-')}</p></div>
                     ))}
                   </div>
                 </details>

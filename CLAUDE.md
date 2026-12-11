@@ -40,7 +40,7 @@ years/{y}/moodIdx/{sid}/{date} = true                   감정을 남긴 날짜 
 years/{y}/notiHidden/{sid|teacher}/{알림키} = true       지운 알림 (지워야 안 보임)
 years/{y}/roster/{sid}           {name}                친구 고르기용 명단 (같은 학년도 학생 읽기, 아이디 없음)
 years/{y}/survey/{YYYY-MM}       {title, intro, self[], blocks[], open, openedAt, closedAt}  그 달 학급살이 설문 (열 때 문항 복사)
-years/{y}/surveyRes/{월}/{sid}   {at, self[], q1_1[], q1_2, …}   응답 — 선생님만 읽음, 학생은 열려 있을 때 한 번만 씀
+years/{y}/surveyRes/{월}/{sid}   {at, self[], q1_1[], q1_2, …, q2_4k{친구: awk|close}}   응답 — 선생님만 읽음, 학생은 열려 있을 때 한 번만 씀
 years/{y}/surveyDone/{월}/{sid} = true                  냈는지 표시 (학생 자기 것 읽기)
 shared/surveyTemplate            {title, intro, self[]}  설문 문항 고치기 저장본
 years/{y}/moods/{date}/{sid}     {category, emotion, intensity, reason, at, comment, commentSeen, commentAt, studentReply, replySeen, replyAt}
@@ -100,6 +100,8 @@ private/readingLog/{y}/{date}/{lv} {title, topic}  독해 기록장 — 최근 3
 ## 4-4. 학급살이 되돌아보기 (월말 설문) — `views/survey.jsx`(학생), `views/surveyAdmin.jsx`(선생님), `lib/surveyTemplate.js`
 - 원본: 구글 설문 "학급살이 되돌아보기"(자기평가 15문항 + 친구 돌아보기 1-1~6-2). 이름 고르기 없앰(로그인), 친구 고르기에서 나 제외, "없음"이면 이유 쓰기 생략.
 - 제출하면 고칠 수 없음. 쓰는 중엔 기기에 자동 저장(`ms_survey_…`).
+- 🙅 **'없음 · 잘 모르겠음' 단추**(2026-12-12): 자기평가를 뺀 **모든 친구 고르기 문항**에 있다(`noneOf(it)` — 문항에 `none` 글이 따로 있으면 그것, 없으면 `NONE_LABEL`). 없음을 고르면 딸린 이유 쓰기는 건너뜀. 이미 열어 둔 달의 설문에도 적용된다(문항 복사본에 none 이 없어도 화면이 붙임).
+- 🌱💛 **2-4 는 친구마다 어느 쪽인지**(`hasKinds(it)` = 문항 `kinds:true` 또는 id `q2_4`, `KindRows`): 고른 친구마다 [어색하거나 불편하지만 잘 지내고 싶어요 `awk`] / [친하지만 더 친해지고 싶어요 `close`] 중 하나를 눌러야 다음으로. 답은 `q2_4k: {친구 sid: 'awk'|'close'}`(고른 친구 것만 저장, 규칙 변경 없음). 선생님: 응답 원문·학생별 글에 '(어색·불편)' 표시, 분석에 '어색하거나 불편하지만 잘 지내고 싶다고 고른 친구' 줄(A → B), 지도 2-4 겹쳐 보기에서 주황 선. 2026-12-12 전 응답에는 종류가 없다(표시 없이 그대로).
 - 선생님: 월별 열기·마감, 반 전체 요약, 학생별 달마다 비교(받은 지목 수·자기평가 변화·친구들이 쓴 글), 응답 원문, 문항 고치기, 달 단위 지우기.
 - 🔎 **결과 분석·교우관계 지도**(2026-12-12, `views/surveyInsight.jsx` + 계산 `lib/surveyAnalysis.js`): 선생님 설문 화면 넷째 탭, **[⏹ 마감하기]를 누르면 바로 열린다**(진행 중에도 볼 수 있고 '아직 받는 중' 안내).
   - 🕸️ 지도: 2-3 '같이 즐겁게 놀았던 친구' 지목으로 그린다 — 서로 고르면 굵은 선, 한쪽만 고르면 가는 화살표, 많이 골린 학생일수록 큰 이름표, 아무도 안 고른 학생은 노란 이름표, 안 낸 학생은 점선 테두리. 겹쳐 보기 단추 3개(2-4 친해지고 싶음·6-1 속상함·3-1 힘들게 함), 이름을 누르면 그 학생 선만.

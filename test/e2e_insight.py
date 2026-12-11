@@ -20,9 +20,9 @@ def r(play, self=4, **kw):
     return d
 DEC = {
   's01': r([2, 3], q1_1=[2], q3_1=[5], q4_1=[13]), 's02': r([1, 3], q1_1=[1], q3_1=[5], q6_1=[5]), 's03': r([1, 2], q1_1=[1], q3_1=[5]),
-  's04': r([5], q4_1=[13], q3_1='none'), 's05': r([4], self=3, q6_1=[2], q3_1='none'), 's06': r([4], q3_1=[5], q6_1=[4], q2_4=[11]),
+  's04': r([5], q4_1=[13], q3_1='none'), 's05': r([4], self=3, q6_1=[2], q3_1='none'), 's06': dict(r([4], q3_1=[5], q6_1=[4], q2_4=[11]), q2_4k={'s11': 'awk'}),
   's07': r([8, 11], q1_1=[8], q2_1=[9]), 's08': r([7, 9], q1_1=[7]), 's09': r([8, 10], q2_1=[7]), 's10': r([9, 14], q3_1=[9]),
-  's11': r([1, 7], q2_4=[6]), 's12': r([11], q1_1=[11]), 's13': r([], self=2, q3_1='none'),
+  's11': dict(r([1, 7], q2_4=[6]), q2_4k={'s06': 'close'}), 's12': r([11], q1_1=[11]), 's13': r([], self=2, q3_1='none'),
   's15': r([16, 17]), 's16': r([15, 17], q1_1=[15]), 's17': r([15, 16]), 's18': r([19], q2_1=[19]), 's19': r([18], q1_1=[18]),
 }   # s14 는 안 냄
 NOV = {'s05': r([4], self=4), 's01': r([2], q3_1=[5]), 's13': r([], self=2), 's02': r([1])}
@@ -52,12 +52,13 @@ async def main():
         lines = await te.locator('#sociomap svg[role=img] > line').count()
         assert lines == 12 + 4, f'서로 고른 12쌍 + 한쪽만 4개 = 16선 (지금 {lines})'
         txt = await te.locator('[data-insight]').inner_text()
-        for must in ['무리 5개', '김가람 · 김나은 · 김도윤', '박서준 · 설아 · 성유진 · 소하늘 · 신지호', '김민서 4명', '성유진 1명', '유재석 2명', '김나은 ↔ 김민서', '김보람 ↔ 신지호', '김민서 1 → 4', '유재석 2.0', '김민서 3.0 ← 4.0', '11월보다']:
+        for must in ['무리 5개', '김가람 · 김나은 · 김도윤', '박서준 · 설아 · 성유진 · 소하늘 · 신지호', '김민서 4명', '성유진 1명', '유재석 2명', '김나은 ↔ 김민서', '김보람 ↔ 신지호', '김보람 → 신지호', '김민서 1 → 4', '유재석 2.0', '김민서 3.0 ← 4.0', '11월보다']:
             assert must.replace(' ', '') in txt.replace(' ', '').replace('\n', ''), f'분석에 "{must}" 가 있어야 함'
         import re
         assert re.search(r'같이 논 친구로 아무도 고르지 않은 학생[\s\S]{0,40}김보람[\s\S]{0,12}안예린[\s\S]{0,12}유재석', txt), '아무도 안 고른 학생: 김보람·안예린·유재석'
         assert re.search(r'설문을 안 낸 학생\s*윤채원', txt), '안 낸 학생 윤채원'
         await te.wait_for_timeout(300); await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight.png', full_page=True)
+        assert txt.count('김보람 → 신지호') == 1 and '신지호 → 김보람' not in txt, '어색·불편 쪽만 따로'
         # 겹쳐 보기
         await te.get_by_text('속상한 마음이 남은 친구 (6-1)').click()
         assert await te.locator('#sociomap svg[role=img] > line').count() == 16 + 3, '6-1 선 3개가 더해짐'

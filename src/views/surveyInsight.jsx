@@ -9,7 +9,7 @@ const W = 960, H = 620;
 const f1 = (n) => (n ? n.toFixed(1) : '-');
 /* 지도에 겹쳐 볼 수 있는 선 — 같이 논 친구는 늘 바탕에 */
 const LAYERS = [
-  { k: 'want', label: '친해지고 싶은 친구 (2-4)', color: '#0e8fb8', dash: '2 7' },
+  { k: 'want', label: '친해지고 싶은 친구 (2-4 · 주황 = 어색·불편)', color: '#0e8fb8', dash: '2 7' },
   { k: 'upset', label: '속상한 마음이 남은 친구 (6-1)', color: '#d4483b', dash: '9 6' },
   { k: 'hard', label: '힘들게 한다고 고른 친구 (3-1)', color: '#9b2c6f', dash: '4 4' }
 ];
@@ -81,11 +81,11 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
         <div className="overflow-x-auto rounded-xl bg-[#f6f7fb] border border-gray-100">
           <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh' }} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
             <defs>
-              {[['play', '#9aa3b5']].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
+              {[['play', '#9aa3b5'], ['awk', '#d9822b']].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
             </defs>
             {A.oneWay.map(([a, b]) => line(a, b, { id: 'play', color: '#9aa3b5', w: 1.4, op: 0.75, arrow: true }))}
             {A.mutual.map(([a, b]) => line(a, b, { id: 'm', color: '#3f4a8a', w: 4.5, op: 0.9 }))}
-            {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => line(a, b, { id: l.k, color: l.color, w: 2.4, op: 0.95, dash: l.dash, arrow: true })))}
+            {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => { const aw = l.k === 'want' && A.kindOf(a, b) === 'awk'; return line(a, b, { id: aw ? 'awk' : l.k, color: aw ? '#d9822b' : l.color, w: 2.4, op: 0.95, dash: l.dash, arrow: true }); }))}
             {A.ids.map((i) => {
               const p = pos[i]; if (!p) return null;
               const n = A.recv.play[i] || 0, { s, w, h } = box(i);
@@ -122,6 +122,9 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
             <Row title="같이 논 친구를 한 명도 고르지 않은 학생"><Names list={A.pickedNone} nm={nm} onPick={pick} /></Row>
             <Row title="서로 속상한 마음이 남았다고 고른 사이 (6-1)" hint="두 학생이 서로를 골랐어요.">
               {A.upsetMutual.length ? <span className="flex flex-wrap gap-1.5">{A.upsetMutual.map(([a, b]) => <span key={a + b} className="px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-sm font-bold text-red-800">{nm(a)} ↔ {nm(b)}</span>)}</span> : <span className="text-gray-400">없음</span>}
+            </Row>
+            <Row title="어색하거나 불편하지만 잘 지내고 싶다고 고른 친구 (2-4)" hint="고른 학생 → 그 친구. 두 학생이 다시 가까워지도록 도울 기회예요.">
+              {A.awk.length ? <span className="flex flex-wrap gap-1.5">{A.awk.map(([a, b]) => <button key={a + b} type="button" onClick={() => pick(a)} className="px-2 py-1 rounded-lg bg-orange-50 border border-orange-200 text-sm font-bold text-orange-900">{nm(a)} → {nm(b)}</button>)}</span> : <span className="text-gray-400">없음</span>}
             </Row>
             <Row title="서로 친해지고 싶다고 고른 사이 (2-4)" hint="짝·모둠을 정할 때 참고할 수 있어요.">
               {A.wantMutual.length ? <span className="flex flex-wrap gap-1.5">{A.wantMutual.map(([a, b]) => <span key={a + b} className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sm font-bold text-sky-800">{nm(a)} ↔ {nm(b)}</span>)}</span> : <span className="text-gray-400">없음</span>}

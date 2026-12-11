@@ -5,7 +5,7 @@ let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('  ✗ ' + m)
 const S = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id, name: id.toUpperCase() }));
 const self = (v) => Array(15).fill(v);
 const res = {
-  a: { self: self(4), q2_3: ['b', 'c', 'a', 'zz', 'b'], q3_1: ['e'], q6_1: ['e'], q1_1: ['b'], q2_4: ['f'] },
+  a: { self: self(4), q2_3: ['b', 'c', 'a', 'zz', 'b'], q3_1: ['e'], q6_1: ['e'], q1_1: ['b'], q2_4: ['f', 'b'], q2_4k: { f: 'awk', b: 'close', zz: 'awk' } },
   b: { self: self(5), q2_3: ['a', 'c'], q3_1: ['e'], q6_1: [NONE], q1_1: ['a'] },
   c: { self: self(4), q2_3: ['a'], q3_1: [NONE], q4_1: ['g'] },
   d: { self: self(2), q2_3: ['e'], q3_1: ['e'] },
@@ -25,6 +25,7 @@ ok(A.care[0].sid === 'g' && A.upsetMutual.join() === 'a,e' && A.wantMutual.join(
 ok(A.lowSelf.length === 1 && A.lowSelf[0].sid === 'd' && A.dropSelf.length === 1 && A.dropSelf[0].sid === 'e' && A.dropSelf[0].was === 4, '자기평가 낮음 d(2.0), 내려감 e(4→3)');
 ok(A.change.length === 1 && A.change[0].sid === 'e' && A.change[0].was === 0 && A.change[0].now === 3, '지난 달보다 3-1 지목 0 → 3');
 ok(A.praise.map((x) => x.sid).sort().join() === 'a,b' && A.noPraise.join() === 'c,d,e,f,g', '칭찬 받은 학생·아직 못 받은 학생');
+ok(A.awk.length === 1 && A.awk[0].join('>') === 'a>f' && A.kindOf('a', 'b') === 'close' && A.kindOf('f', 'a') === '', "2-4 어색·불편 쪽: a>f 만 (예전 응답은 종류 없음)");
 const few = analyze(DEFAULT_SURVEY, { a: res.a, b: res.b }, null, S);
 ok(!few.enough && few.unchosen.length === 0 && few.noPraise.length === 0, '응답 3명 미만이면 관계 항목을 내지 않음');
 const empty = analyze(DEFAULT_SURVEY, {}, null, S); ok(empty.answered.length === 0 && empty.groups.length === 0, '응답이 없어도 오류 없음');
