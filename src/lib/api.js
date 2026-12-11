@@ -312,8 +312,23 @@ const A = {
   async getSurveyResponses({ month }) { return (await fbGet(P('surveyRes' + (month ? '/' + month : '')))) || {}; },
   async deleteSurveyResponses({ month }) {
     const up = {}; up['surveyRes/' + month] = null; up['surveyDone/' + month] = null; up['survey/' + month] = null;
-    await fbUpdate('years/' + Y(), up); return true;
+    await fbUpdate('years/' + Y(), up);
+    try { const idx = (await fbGet('shareIdx')) || {}; for (const id of Object.keys(idx)) if (String(idx[id].y) === String(Y()) && idx[id].month === month) await A.closeSurveyShare({ id }); } catch (e) { /* 규칙을 아직 안 올린 반 */ }   // 그 달 열람 링크도 닫는다
+    return true;
   },
+  /* 🔗 학급살이 분석 열람 링크 (lib/surveyShare.js) — share: 암호문(코드가 주소) · shareIdx: 링크 목록 · shareNames: 이름 든 원본. 뒤 둘은 선생님만 */
+  async createSurveyShare({ id, code, secret, month, exp, label, box, full }) {
+    const up = {};
+    up['share/' + id] = { meta: { exp, label }, box: { [code]: box } };
+    up['shareIdx/' + id] = { y: String(Y()), month, exp, code, secret, made: Date.now() };
+    up['shareNames/' + id] = { json: JSON.stringify(full) };
+    await fbUpdate('/', up); return true;
+  },
+  async listSurveyShares() {
+    const idx = (await fbGet('shareIdx')) || {};
+    return Object.keys(idx).filter((id) => String(idx[id].y) === String(Y())).map((id) => Object.assign({ id }, idx[id])).sort((a, b) => b.made - a.made);
+  },
+  async closeSurveyShare({ id }) { const up = {}; up['share/' + id] = null; up['shareIdx/' + id] = null; up['shareNames/' + id] = null; await fbUpdate('/', up); return true; },
   /** 학생: 지금 열려 있고 아직 안 낸 설문 */
   async getMyOpenSurveys({ userId }) {
     const all = (await fbGet(P('survey'))) || {};

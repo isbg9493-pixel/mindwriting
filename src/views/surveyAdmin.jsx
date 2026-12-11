@@ -4,6 +4,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { DEFAULT_SURVEY, NONE, TONE, KINDS, hasKinds, kindGroup, qText, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
 import { SurveyInsight } from './surveyInsight.jsx';
+import { buildShare, seal, randomId, randomCode } from '../lib/surveyShare.js';
+import { getViewYear } from '../lib/api.js';
 
 const avg = (arr) => { const v = arr.filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
 const fmt = (n) => (n ? n.toFixed(1) : '-');
@@ -40,6 +42,65 @@ function TemplateEditor({ callAPI, alertMsg }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* 🔗 열람 링크: 분석 결과를 읽기 전용 쪽으로 내보낸다(상담 때 선생님 기기로 보여 주는 용도). 만들 때의 응답을 그대로 떠 둔 것 */
+const dateIn = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function SharePanel({ callAPI, alertMsg, surveys, allRes, month, months, students, open }) {
+  const [list, setList] = useState(null);
+  const [until, setUntil] = useState(dateIn(Date.now() + 7 * 86400000));
+  const [busy, setBusy] = useState(false);
+  const load = async () => { const l = await callAPI('listSurveyShares', {}); setList(l || []); };
+  useEffect(() => { load(); }, []);
+  const urlOf = (x) => location.origin + location.pathname + '?share=' + x.id + '#' + x.secret;
+  const make = async () => {
+    const exp = new Date(until + 'T23:59:59').getTime();
+    if (!(exp > Date.now())) { alertMsg('기한을 오늘 이후로 골라 주세요.'); return; }
+    if (exp > Date.now() + 60 * 86400000) { alertMsg('기한은 60일 안으로 정해 주세요.'); return; }
+    setBusy(true);
+    try {
+      const i = months.indexOf(month), y = getViewYear();
+      const { safe, full } = buildShare({ surveys, month, months: months.slice(Math.max(0, i - 3), i + 1), allRes, students: students || [], yearLabel: y + '학년도' });
+      const id = randomId(16), secret = randomId(16), code = randomCode();
+      const box = await seal(safe, code, secret);
+      const ok = await callAPI('createSurveyShare', { id, code, secret, month, exp, label: y + '학년도 ' + monthLabel(month), box, full });
+      if (ok) { alertMsg('열람 링크를 만들었어요.'); await load(); }
+    } catch (e) { alertMsg('링크를 만들지 못했어요: ' + ((e && e.message) || e)); }
+    setBusy(false);
+  };
+  const close = async (x) => { if (!confirm('이 링크를 닫을까요? 닫으면 다시 열 수 없어요.')) return; if (await callAPI('closeSurveyShare', { id: x.id })) { alertMsg('링크를 닫았어요.'); load(); } };
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); alertMsg('복사했어요.'); } catch (e) { alertMsg('복사하지 못했어요. 길게 눌러 복사해 주세요.'); } };
+  const mine = (list || []).filter((x) => x.month === month);
+  return (
+    <div className="space-y-4" data-sharepanel>
+      <div className="bg-white p-5 rounded-2xl shadow-sm space-y-3">
+        <h3 className="text-lg">🔗 {monthLabel(month)} 분석 열람 링크</h3>
+        <ul className="text-sm text-gray-600 list-disc pl-5 space-y-1">
+          <li>첫 탭은 종합, 그 뒤로 학생마다 한 탭이에요. 링크 안에서 PDF로 내보낼 수 있어요.</li>
+          <li>고른 친구 이름은 가려져 있고, 링크 안에서 선생님 비밀번호를 넣어야 보여요.</li>
+          <li>한 링크에 반 전체 탭이 들어 있어요. <b>링크와 코드는 다른 사람에게 보내지 말고</b> 상담 때 선생님 기기로 보여 주세요.</li>
+          <li>지금까지 받은 응답으로 만들어요.{open ? ' 아직 설문을 받는 중이라, 마감한 뒤 만드는 것이 좋아요.' : ''}</li>
+        </ul>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm font-bold">언제까지 열어 둘까요
+            <input type="date" value={until} min={dateIn(Date.now())} max={dateIn(Date.now() + 60 * 86400000)} onChange={(e) => setUntil(e.target.value)} className="block mt-1 p-2 rounded-lg border-2 border-gray-200 font-bold" /></label>
+          <button type="button" data-make onClick={make} disabled={busy} className="px-4 py-2.5 rounded-lg text-sm font-bold text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40">{busy ? '만드는 중…' : '열람 링크 만들기'}</button>
+        </div>
+      </div>
+      {list === null ? <p className="text-sm text-gray-500">불러오는 중…</p> : mine.length === 0 ? <p className="text-sm text-gray-500">이 달에 만든 링크가 없어요.</p> : mine.map((x) => (
+        <div key={x.id} data-share-row className="bg-white p-4 rounded-2xl shadow-sm space-y-2">
+          <p className="text-sm font-bold">{dateIn(x.made)}에 만듦 · {x.exp > Date.now() ? dateIn(x.exp) + '까지' : <span className="text-red-600">기한 지남</span>}</p>
+          <input readOnly value={urlOf(x)} onFocus={(e) => e.target.select()} data-url className="w-full p-2 rounded-lg border text-xs bg-gray-50" aria-label="열람 링크" />
+          <p className="text-sm">열람 코드 <b data-code className="text-xl tracking-widest ml-1">{x.code}</b></p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => copy(urlOf(x))} className="px-3 py-2 rounded-lg text-sm font-bold bg-gray-100">링크 복사</button>
+            <a href={urlOf(x)} target="_blank" rel="noopener noreferrer" className="px-3 py-2 rounded-lg text-sm font-bold bg-gray-100">새 탭으로 열기</a>
+            <button type="button" data-close onClick={() => close(x)} className="px-3 py-2 rounded-lg text-sm font-bold bg-red-50 text-red-700">링크 닫기</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -125,7 +186,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
         <>
           {missing.length > 0 && <p className="text-sm text-gray-500"><b>아직 안 낸 학생:</b> {missing.map((s) => s.name).join(', ')}</p>}
           <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
-            {[['summary', '반 전체 요약'], ['insight', '🔎 결과 분석·관계 지도'], ['student', '학생별 비교'], ['raw', '응답 원문']].map(([k, l]) => (
+            {[['summary', '반 전체 요약'], ['insight', '🔎 결과 분석·관계 지도'], ['student', '학생별 비교'], ['raw', '응답 원문'], ['share', '🔗 열람 링크']].map(([k, l]) => (
               <button key={k} type="button" onClick={() => setView(k)} className={`px-4 py-2 rounded-lg font-bold ${view === k ? 'bg-white shadow-sm' : 'text-gray-500'}`}>{l}</button>
             ))}
           </div>
@@ -163,6 +224,8 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
           )}
 
           {view === 'insight' && (() => { const pm = months[months.indexOf(month) - 1]; return <SurveyInsight sv={sv} res={res} prev={pm ? allRes[pm] || null : null} month={month} prevMonth={pm} students={students} />; })()}
+
+          {view === 'share' && <SharePanel callAPI={callAPI} alertMsg={alertMsg} surveys={surveys} allRes={allRes} month={month} months={months} students={students} open={sv.open} />}
 
           {view === 'student' && (
             <div className="space-y-4">
@@ -235,7 +298,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
             </div>
           )}
 
-          <div className="flex justify-end"><button type="button" onClick={wipe} className="tap text-xs font-bold text-red-500 hover:text-red-600 hover:underline">🗑 {monthLabel(month)} 설문·응답 지우기</button></div>
+          <div className="flex justify-end"><button type="button" data-wipe onClick={wipe} className="tap text-xs font-bold text-red-500 hover:text-red-600 hover:underline">🗑 {monthLabel(month)} 설문·응답 지우기</button></div>
         </>
       )}
 

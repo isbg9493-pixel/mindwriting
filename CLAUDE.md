@@ -57,6 +57,7 @@ years/{y}/wallComments/{wid}/{cid} {sid('teacher'=선생님), name, text(≤300)
 years/{y}/wallSeen/{sid|teacher}  마지막으로 담벼락 본 때 (새 댓글 알림)
 years/{y}/quiz/{sid}/{date}/{kind}                      채점 결과 (GAS만 씀)
 years/{y}/quizSummary/{date}/{kind}/{sid} = {score,total,lv,summary?}  교사 현황판용 (예전 것은 점수 숫자). summary = 독해 한 문장 요약(채점 안 함)
+share/{id} · shareIdx/{id} · shareNames/{id}   🔗 학급살이 분석 열람 링크 (4-4) — 암호문(코드가 주소, 기한 안에만 읽힘) · 링크 목록 · 이름 든 원본(뒤 둘은 선생님만)
 private/users/{y}/{sid}          {id, pw(SHA-256), salt, name, mustChangePassword}
 private/daily/{y}/{date}/lv/{lv}/{kind}  정답 포함 원본 (예전: private/daily/{y}/{date}/{kind}). 어휘는 words[5] + review[≤2](복습 문제)
 private/vocabLog/{y}/{lv}/{date}  {words:[{word, meaning, example}]}  어휘 기록장 — 지난 낱말 피하기·복습 고르기 (GAS만)
@@ -115,6 +116,13 @@ private/readingLog/{y}/{date}/{lv} {title, topic}  독해 기록장 — 최근 3
     자리는 `layout()` 스프링 계산(**무작위 없음 — 열 때마다 같은 그림**, 서로 고른 친구끼리 가까이). 가운데로 당기는 힘(가로 그림 x 1.0·y 1.9, 📱 세로 그림은 반대)이 약하면 이어지지 않은 무리들이 벽에 일렬로 붙어 선이 다른 학생을 지나가 보인다.
   - 살펴볼 점(`analyze()`): 서로 고른 선으로 이어진 무리 · 아무도 안 고른 학생 · 서로 고른 친구가 없는 학생 · 한 명도 안 고른 학생 · 서로 속상한 사이/서로 친해지고 싶은 사이 · 3-1 여러 명 지목(답한 학생의 15% 이상, 적어도 2명) · 4-1 · 칭찬 받은/못 받은 학생 · 지난 달보다 3-1 지목 2명 이상 변화 · 자기평가 낮은/높은 문항·3점 미만·0.5점 이상 내려간 학생. 응답 3명 미만이면 관계 항목은 내지 않는다.
   - **AI 를 쓰지 않는다.** 전부 선생님 브라우저 안에서 세고 묶는 계산이고, **평가 문장을 만들지 않는다**(숫자·이름·사실만). 글(까닭)을 읽고 해석하는 분석은 응답을 밖으로 보내야 해서 만들지 않았다. e2e_insight 가 '분석하는 동안 밖으로 나간 요청 없음'을 확인한다.
+- 🔗 **분석 열람 링크**(2026-12-12, 선생님 설문 화면 다섯째 탭 `SharePanel` · 열람 화면 `views/shareView.jsx` · `lib/surveyShare.js`): 상담 때 **선생님 기기로 보여 주는** 읽기 전용 쪽. `index.html?share={id}#{비밀 글자}`(main.jsx 가 로그인 화면 대신 `ShareView`). 첫 탭 종합 + 학생마다 한 탭, [📄 이 쪽 PDF로 내보내기]·[📚 모든 쪽 PDF로](학생마다 쪽 나눔, `window.print()` → PDF 로 저장).
+  - **한 링크에 반 전체가 들어 있다** → 링크·코드를 학생·학부모에게 보내지 않는다는 안내를 만드는 화면에 유지한다(학생별 개인 링크는 만들지 않았다).
+  - 🔒 **고른 친구 이름은 기본 자료에 아예 없다**(`buildShare` 의 safe: 받은 수·까닭 글(순서 섞음)·자기평가·달별 변화). 열람 화면 [🔒 이름 보기] → 선생님 비밀번호(기존 GAS `login` 으로 확인) → 선생님만 읽는 `shareNames/{id}` 에서 원본(full)을 받아 이름·그 학생이 고른 것·종합 분석/지도(`SurveyInsight`)를 보여 준다. 받고 나면 로그인은 남기지 않는다(원래 선생님으로 로그인해 있던 기기는 그대로). 새로고침하면 다시 가려짐. 이름 가린 종합은 반 전체 숫자만(학생 이름 없음).
+  - 보호: `share/{id}/meta` {exp, label}(누구나 읽기 — 닫힘·기한 지남을 알리려고) · `share/{id}/box/{열람 코드 6자리}` = AES-GCM 암호문(열쇠 = 코드 + # 뒤 비밀 글자, PBKDF2). **코드가 주소**라 코드를 모르면 암호문도 못 받고, 규칙이 `meta/exp > now` 일 때만 읽게 한다. 기한은 60일까지(규칙 62일). `shareIdx/{id}` {y, month, exp, code, secret, made} 링크 목록 · `shareNames/{id}/json` 이름 든 원본 — 둘 다 선생님만. [링크 닫기] = 세 칸 모두 지움. 그 달 설문을 지우면 그 달 링크도 닫는다.
+  - 만들 때의 응답을 떠 둔 것(뒤에 들어온 응답은 안 들어감 → 새로 만들기). 응답은 여전히 AI·GAS 로 가지 않는다(GAS 로 가는 것은 이름 보기의 비밀번호 확인뿐 — e2e_share 가 확인).
+  - 한계: 6자리 코드는 링크를 가진 사람이 기한 안에 100만 번 읽어 보면 뚫린다(속도 제한 없음) → 링크 자체를 남에게 주지 않는 것이 첫째 보호. 까닭 글 안에 다른 친구 이름·쓴 사람을 짐작할 말이 있을 수 있다(보여 주기 전에 읽어 보기). 학년도를 지워도(`purgeYear_`) 열람 링크는 기한까지 남으니 먼저 닫는다.
+  - 점검: `python3 test/e2e_share.py`(PHONE=1 도) — 코드 틀림/맞음·탭 20개·이름 없음·비밀번호로 이름 보기/가리기·PDF 쪽 수·로그인 안 한 사람은 이름 칸 못 읽음·기한 지남·닫기·달 지우면 닫힘·밖으로 나간 요청 없음.
 - **개인정보**: 응답은 Gemini 등 외부로 절대 보내지 않는다. 친구 지목은 확인 안 된 의견이라는 안내를 화면에 유지. 학생 이름은 선생님 설정 → 학생 계정 관리 → 이름 수정 (students·roster 동시 수정).
 
 ## 4-5. 담벼락 (`views/wall.jsx`)
@@ -177,6 +185,7 @@ sh test/build-test.sh && python3 test/e2e.py   # 가짜 Firebase·GAS로 전체 
 python3 test/e2e_mkl.py                         # 💰 MKL 연결·적립 점검
 python3 test/e2e_privacy.py                     # 🔒 자동 로그아웃·학년도 내보내기·지우기 점검
 python3 test/e2e_grow.py                        # 🌱 다시 쓰기·내 글 서랍·오늘 할 일/강제 끄기·댓글 단추·학생 요약·감정 흐름·미리 만들기
+python3 test/e2e_share.py                       # 🔗 설문 분석 열람 링크 (코드·기한·이름 가림·PDF·닫기)
 python3 test/e2e_insight.py                     # 🔎 설문 결과 분석·교우관계 지도 (19명 가짜 응답: 무리·지목·변화·겹쳐 보기·마감하면 열림·밖으로 나가는 요청 없음)
 npx esbuild test/analysis.test.mjs --bundle --platform=node --format=esm --log-level=error | node --input-type=module   # 분석·지도 자리 계산 시험
 ```
@@ -211,6 +220,7 @@ GitHub Pages는 `docs/` 폴더를 배포한다 (Settings → Pages → Branch `m
 - [ ] 빈 글·너무 짧은 글 제출 → 화면이 막고 api 도 빈 글 거절
 - [ ] 피드백 뒤 띄어쓰기만 바꿈 → 제출 안 됨
 - [ ] 선생님 댓글 없는 글 다시 쓰기 → 단추 없음 + 규칙이 거절(`rev` 는 teacherComment 가 있을 때만)
+- [ ] 열람 링크: 규칙을 아직 안 올림 → 만들기에서 '권한 없음' / 기한 지남·닫힘 → '열 수 없는 링크' / # 뒤가 잘린 주소 → 안내
 - [ ] 강제를 끈 반 → 감정 뒤 바로 메뉴, 어휘 화면에 🔒 안내 없음 / 다시 켜면 예전처럼
 - [ ] GAS 를 아직 새로 배포하지 않음 → 복습 문제·요약 저장만 빠지고 나머지는 그대로 동작 / 규칙을 아직 안 올림 → 다시 쓰기만 '권한 없음'
 

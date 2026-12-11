@@ -86,3 +86,33 @@ textarea.paper { border-left: 6px solid #F6B8B8 !important; }
 .tab-strip { scrollbar-width: none; }
 .tab-strip::-webkit-scrollbar { display: none; }
 @media (max-width: 639px) { .tab-strip { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; } }
+
+/* 🔗 학급살이 분석 열람 화면 (views/shareView.jsx) — 상담 때 보여 주는 읽기 전용 자료 */
+.sh-wrap { max-width: 920px; margin: 0 auto; padding: 16px 14px 60px; }
+.sh-gate { max-width: 380px; margin: 12vh auto 0; background: #fff; border-radius: 20px; padding: 28px 24px; box-shadow: 0 6px 24px rgba(0, 0, 0, .08); }
+.sh-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.sh-btn { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 2px solid #d1d5db; background: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.sh-btn.sh-on { background: #12805c; border-color: #12805c; color: #fff; }
+.sh-btn:focus-visible, .sh-tabs button:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px; }
+.sh-ask { background: #fff; border: 2px solid #d1d5db; border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+.sh-warn { background: #fff4d6; border-left: 6px solid #d99a00; padding: 8px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; color: #6b4a00; margin-bottom: 10px; }
+.sh-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sh-tabs button { min-height: 38px; padding: 0 12px; border-radius: 999px; background: #e5e7eb; font-weight: 700; font-size: 14px; color: #374151; }
+.sh-tabs button[aria-current="true"] { background: #1f2937; color: #fff; }
+.sh-tabs button[data-tab="all"] { border-radius: 10px; }
+.sh-card { background: #fff; border-radius: 16px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .06); }
+.sh-sec { border-left: 5px solid; border-radius: 8px; padding: 8px 12px; }
+.sh-self { break-inside: avoid; }
+.sh-bar { flex: 1; height: 10px; border-radius: 5px; background: #e5e7eb; overflow: hidden; }
+.sh-bar i { display: block; height: 100%; background: #3daa6d; border-radius: 5px; }
+.sh-table { width: 100%; font-size: 14px; border-collapse: collapse; }
+.sh-table th, .sh-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff !important; }
+  .sh-wrap { max-width: none; padding: 0; }
+  .sh-page { break-after: page; }
+  .sh-page:last-child { break-after: auto; }
+  .sh-card { box-shadow: none; border: 1px solid #d1d5db; break-inside: avoid; }
+  .sh-sec, .sh-bar, .sh-bar i, .sh-warn { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

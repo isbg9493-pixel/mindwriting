@@ -252,6 +252,28 @@
           }
         }
       }
+    },
+    "share": {
+      "$id": {
+        ".write": "auth != null && auth.token.role === 'teacher'",
+        "meta": {
+          ".read": true,
+          ".validate": "newData.child('exp').isNumber() && newData.child('exp').val() < now + 5400000000"
+        },
+        "box": {
+          "$code": {
+            ".read": "root.child('share').child($id).child('meta').child('exp').val() > now"
+          }
+        }
+      }
+    },
+    "shareIdx": {
+      ".read": "auth != null && auth.token.role === 'teacher'",
+      ".write": "auth != null && auth.token.role === 'teacher'"
+    },
+    "shareNames": {
+      ".read": "auth != null && auth.token.role === 'teacher'",
+      ".write": "auth != null && auth.token.role === 'teacher'"
     }
   }
 }
