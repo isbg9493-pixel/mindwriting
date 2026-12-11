@@ -1,0 +1,167 @@
+/* 🔎 학급살이 설문 결과 분석 + 🕸️ 교우관계 지도 (2026-12-12) — 선생님 화면 '결과 분석' 탭
+ * 계산은 lib/surveyAnalysis.js (브라우저 안에서만, 응답을 밖으로 보내지 않는다).
+ * 평가 문장은 만들지 않는다 — 누가 누구를 골랐는지 세고 묶어서 보여 줄 뿐. 안내 글(확인 안 된 의견)을 늘 함께 둔다. */
+import { useMemo, useState } from 'react';
+import { analyze, layout } from '../lib/surveyAnalysis.js';
+import { monthLabel } from '../lib/surveyTemplate.js';
+
+const W = 960, H = 620;
+const f1 = (n) => (n ? n.toFixed(1) : '-');
+/* 지도에 겹쳐 볼 수 있는 선 — 같이 논 친구는 늘 바탕에 */
+const LAYERS = [
+  { k: 'want', label: '친해지고 싶은 친구 (2-4)', color: '#0e8fb8', dash: '2 7' },
+  { k: 'upset', label: '속상한 마음이 남은 친구 (6-1)', color: '#d4483b', dash: '9 6' },
+  { k: 'hard', label: '힘들게 한다고 고른 친구 (3-1)', color: '#9b2c6f', dash: '4 4' }
+];
+
+function Names({ list, nm, onPick, empty }) {
+  if (!list.length) return <span className="text-gray-400">{empty || '없음'}</span>;
+  return <span className="flex flex-wrap gap-1.5">{list.map((x) => { const id = x.sid || x; return (
+    <button key={id} type="button" onClick={() => onPick(id)} className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-sm font-bold hover:border-indigo-400">
+      {nm(id)}{x.n ? <span className="ml-1 text-xs font-normal text-gray-500">{x.n}명</span> : null}{x.v ? <span className="ml-1 text-xs font-normal text-gray-500">{f1(x.v)}{x.was ? ' ← ' + f1(x.was) : ''}</span> : null}
+    </button>); })}</span>;
+}
+
+function Row({ title, hint, children }) {
+  return <div className="py-3 border-t border-gray-100 first:border-t-0"><p className="text-sm font-bold text-gray-700">{title}</p>{hint && <p className="text-xs text-gray-500 mb-1.5">{hint}</p>}<div className="mt-1">{children}</div></div>;
+}
+
+function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
+  const [layers, setLayers] = useState({});
+  const [focus, setFocus] = useState('');
+  const names = useMemo(() => { const m = {}; (students || []).forEach((s) => { m[s.id] = s.name; }); return m; }, [students]);
+  const nm = (id) => names[id] || '(지운 학생)';
+  const A = useMemo(() => analyze(sv, res, prev, students), [sv, res, prev, students]);
+  const pos = useMemo(() => layout(A.ids, A.mutual, A.oneWay, W, H), [A]);
+  const pick = (id) => { setFocus(focus === id ? '' : id); const el = document.getElementById('sociomap'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+
+  if (A.answered.length === 0) return <p className="text-center text-gray-400 font-bold py-10">아직 응답이 없어요. 학생들이 설문을 내면 여기에 분석이 나와요.</p>;
+
+  const maxIn = Math.max(1, ...A.ids.map((i) => A.recv.play[i] || 0));
+  /* 이름표 크기: 많이 골린 학생일수록 크게 */
+  const box = (i) => { const s = 0.86 + ((A.recv.play[i] || 0) / maxIn) * 0.42; return { s, w: Math.max(54, nm(i).length * 15 + 18) * s, h: 28 * s }; };
+  /* 그림 테두리: 학생들이 놓인 자리에 맞춰 잘라 빈 곳을 줄인다 */
+  const xs = A.ids.map((i) => pos[i].x), ys = A.ids.map((i) => pos[i].y);
+  const vb = [Math.min(...xs) - 70, Math.min(...ys) - 48, Math.max(...xs) - Math.min(...xs) + 140, Math.max(Math.max(...ys) - Math.min(...ys) + 96, 260)];
+  /* 선 하나: 받는 쪽 이름표 테두리 앞에서 멈춰 화살촉이 보이게 */
+  const line = (a, b, o) => {
+    const p = pos[a], q = pos[b]; if (!p || !q) return null;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1, bb = box(b);
+    const cut = o.arrow ? Math.min(d - 4, Math.min(bb.w / 2 / (Math.abs(dx) / d || 0.001), bb.h / 2 / (Math.abs(dy) / d || 0.001)) + 5) : 0;
+    const on = !focus || a === focus || b === focus;
+    return <line key={o.id + a + b} x1={p.x} y1={p.y} x2={q.x - dx / d * cut} y2={q.y - dy / d * cut} stroke={o.color} strokeWidth={o.w} strokeDasharray={o.dash} strokeLinecap="round" opacity={on ? o.op : 0.07} markerEnd={o.arrow ? 'url(#ah-' + o.id + ')' : undefined} />;
+  };
+  const fx = focus && { in: A.edges.play.filter(([, t]) => t === focus).map(([f]) => f), out: A.edges.play.filter(([f]) => f === focus).map(([, t]) => t) };
+
+  return (
+    <div className="space-y-6" data-insight>
+      {sv.open && <p className="text-sm font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2">아직 응답을 받는 중이에요({A.answered.length} / {A.ids.length}명). 마감한 뒤에 보면 더 정확해요.</p>}
+
+      {/* 🕸️ 교우관계 지도 */}
+      <section id="sociomap" className="rounded-2xl bg-white border border-gray-200 p-4 sm:p-5">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
+          <h4 className="font-bold text-lg">🕸️ {monthLabel(month)} 교우관계 지도</h4>
+          <span className="text-xs text-gray-500">2-3 "자주 대화하고 같이 즐겁게 놀았던 친구"로 그렸어요</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-600 mb-3">
+          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="32" y2="4" stroke="#3f4a8a" strokeWidth="4" strokeLinecap="round" /></svg>서로 고름</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="26" y2="4" stroke="#9aa3b5" strokeWidth="1.5" /><path d="M26 0.5 L33 4 L26 7.5 Z" fill="#9aa3b5" /></svg>한쪽만 고름</span>
+          <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-full border-2 border-dashed border-gray-400"></span>설문을 안 낸 학생</span>
+          <span>이름표가 클수록 많이 골린 학생 · 이름을 누르면 그 학생의 선만 보여요</span>
+        </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {LAYERS.map((l) => (
+            <label key={l.k} className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold cursor-pointer ${layers[l.k] ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200'}`}>
+              <input type="checkbox" className="sr-only" checked={!!layers[l.k]} onChange={() => setLayers(Object.assign({}, layers, { [l.k]: !layers[l.k] }))} />
+              <svg width="26" height="6"><line x1="1" y1="3" x2="25" y2="3" stroke={layers[l.k] ? '#fff' : l.color} strokeWidth="2.5" strokeDasharray={l.dash} /></svg>{l.label}
+            </label>
+          ))}
+          {focus && <button type="button" onClick={() => setFocus('')} className="px-3 py-2 rounded-xl text-sm font-bold bg-indigo-100 text-indigo-800">✕ {nm(focus)} 선만 보기 끄기</button>}
+        </div>
+        <div className="overflow-x-auto rounded-xl bg-[#f6f7fb] border border-gray-100">
+          <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh' }} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
+            <defs>
+              {[['play', '#9aa3b5']].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
+            </defs>
+            {A.oneWay.map(([a, b]) => line(a, b, { id: 'play', color: '#9aa3b5', w: 1.4, op: 0.75, arrow: true }))}
+            {A.mutual.map(([a, b]) => line(a, b, { id: 'm', color: '#3f4a8a', w: 4.5, op: 0.9 }))}
+            {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => line(a, b, { id: l.k, color: l.color, w: 2.4, op: 0.95, dash: l.dash, arrow: true })))}
+            {A.ids.map((i) => {
+              const p = pos[i]; if (!p) return null;
+              const n = A.recv.play[i] || 0, { s, w, h } = box(i);
+              const lone = A.enough && !n, off = !res[i], on = !focus || i === focus || (fx && (fx.in.indexOf(i) >= 0 || fx.out.indexOf(i) >= 0));
+              return (
+                <g key={i} transform={`translate(${p.x},${p.y})`} opacity={on ? 1 : 0.22} onClick={() => setFocus(focus === i ? '' : i)} style={{ cursor: 'pointer' }} data-node={i}>
+                  <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} fill={i === focus ? '#3f4a8a' : lone ? '#fff3d6' : '#fff'} stroke={i === focus ? '#3f4a8a' : lone ? '#d99a1c' : off ? '#9aa3b5' : '#c9cfdd'} strokeWidth={lone || i === focus ? 2.2 : 1.4} strokeDasharray={off ? '4 3' : undefined} />
+                  <text textAnchor="middle" dominantBaseline="central" fontSize={13.5 * s} fontWeight="700" fill={i === focus ? '#fff' : '#24262e'}>{nm(i)}</text>
+                  {n > 0 && <text x={w / 2 - 2} y={-h / 2 - 3} textAnchor="end" fontSize="10.5" fontWeight="700" fill="#5a6072">{n}</text>}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        {focus && (
+          <p className="mt-3 text-sm text-gray-700 bg-gray-50 rounded-xl px-4 py-3" data-focus>
+            <b>{nm(focus)}</b> — 서로 고른 친구 <b>{(A.mutualOf[focus] || []).map(nm).join(', ') || '없음'}</b> · {nm(focus)}을(를) 고른 친구 {fx.in.length}명{fx.in.length ? ' (' + fx.in.map(nm).join(', ') + ')' : ''} · {nm(focus)}이(가) 고른 친구 {fx.out.length}명{fx.out.length ? ' (' + fx.out.map(nm).join(', ') + ')' : ''}{!res[focus] ? ' · 설문을 안 냄' : ''}
+          </p>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 관계 */}
+        <section className="rounded-2xl bg-white border border-gray-200 p-5">
+          <h4 className="font-bold mb-1">👥 관계에서 살펴볼 점</h4>
+          <p className="text-xs text-gray-500 mb-2">아이들이 고른 것을 센 결과예요. 한 번의 설문만으로 단정하지 말고 관찰·상담으로 확인해 주세요.</p>
+          {!A.enough && <p className="text-sm text-gray-500">응답이 3명보다 적어 관계 분석은 아직 내지 않아요.</p>}
+          {A.enough && <>
+            <Row title={`서로 고른 친구끼리 이어진 무리 ${A.groups.length}개`} hint="같이 논 친구로 서로를 고른 학생들을 이어 묶었어요.">
+              {A.groups.length ? <div className="space-y-1.5">{A.groups.map((g, i) => <p key={i} className="text-sm"><span className="inline-block w-12 text-xs font-bold text-gray-500">{g.length}명</span>{g.map(nm).join(' · ')}</p>)}</div> : <span className="text-gray-400">서로 고른 쌍이 없어요</span>}
+            </Row>
+            <Row title="같이 논 친구로 아무도 고르지 않은 학생" hint="지도에서 노란 이름표예요."><Names list={A.unchosen} nm={nm} onPick={pick} /></Row>
+            <Row title="골리기는 했지만 서로 고른 친구는 없는 학생"><Names list={A.noMutual} nm={nm} onPick={pick} /></Row>
+            <Row title="같이 논 친구를 한 명도 고르지 않은 학생"><Names list={A.pickedNone} nm={nm} onPick={pick} /></Row>
+            <Row title="서로 속상한 마음이 남았다고 고른 사이 (6-1)" hint="두 학생이 서로를 골랐어요.">
+              {A.upsetMutual.length ? <span className="flex flex-wrap gap-1.5">{A.upsetMutual.map(([a, b]) => <span key={a + b} className="px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-sm font-bold text-red-800">{nm(a)} ↔ {nm(b)}</span>)}</span> : <span className="text-gray-400">없음</span>}
+            </Row>
+            <Row title="서로 친해지고 싶다고 고른 사이 (2-4)" hint="짝·모둠을 정할 때 참고할 수 있어요.">
+              {A.wantMutual.length ? <span className="flex flex-wrap gap-1.5">{A.wantMutual.map(([a, b]) => <span key={a + b} className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sm font-bold text-sky-800">{nm(a)} ↔ {nm(b)}</span>)}</span> : <span className="text-gray-400">없음</span>}
+            </Row>
+          </>}
+        </section>
+
+        {/* 지목 */}
+        <section className="rounded-2xl bg-white border border-gray-200 p-5">
+          <h4 className="font-bold mb-1">📌 친구들이 고른 학생</h4>
+          <p className="text-xs text-gray-500 mb-2">숫자는 그 학생을 고른 친구 수예요. 까닭 글은 '학생별 비교'에서 볼 수 있어요.</p>
+          <Row title={`여러 친구가 힘들게 한다고 고른 학생 (3-1, ${A.hardMin}명 이상)`}><Names list={A.hard} nm={nm} onPick={pick} /></Row>
+          {A.hardFew.length > 0 && <Row title={`3-1에서 ${A.hardMin}명보다 적게 고른 학생`}><Names list={A.hardFew} nm={nm} onPick={pick} /></Row>}
+          <Row title="도움·관심이 필요하다고 고른 학생 (4-1)"><Names list={A.care} nm={nm} onPick={pick} /></Row>
+          <Row title="칭찬으로 고른 학생 (1-1 존중 + 2-1 좋아짐)"><Names list={A.praise.slice(0, 8)} nm={nm} onPick={pick} /></Row>
+          {A.enough && <Row title="칭찬 문항에서 아직 한 번도 고르지 않은 학생" hint="좋은 점을 찾아 말해 줄 기회예요."><Names list={A.noPraise} nm={nm} onPick={pick} empty="모든 학생이 한 번 이상 골렸어요" /></Row>}
+          {prev && <Row title={`${monthLabel(prevMonth)}보다 3-1 지목이 2명 이상 달라진 학생`}>
+            {A.change.length ? <span className="flex flex-wrap gap-1.5">{A.change.map((x) => <button key={x.sid} type="button" onClick={() => pick(x.sid)} className={`px-2 py-1 rounded-lg border text-sm font-bold ${x.now > x.was ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}>{nm(x.sid)} {x.was} → {x.now}</button>)}</span> : <span className="text-gray-400">없음</span>}
+          </Row>}
+        </section>
+
+        {/* 자기평가 */}
+        <section className="rounded-2xl bg-white border border-gray-200 p-5 lg:col-span-2">
+          <h4 className="font-bold mb-1">🙋 자기평가에서 살펴볼 점</h4>
+          <p className="text-xs text-gray-500 mb-2">반 평균 {f1(A.classSelf)} / 5{prev ? ' · ' + monthLabel(prevMonth) + '과 견준 변화를 함께 보여 줘요' : ''}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
+            <div>
+              <Row title="반 평균이 낮은 문항">{A.lowItems.map((x) => <p key={x.n} className="text-sm"><b className="inline-block w-9">{f1(x.now)}</b>{x.n + 1}. {x.q}{x.diff ? <span className={`ml-1 text-xs font-bold ${x.diff < 0 ? 'text-red-600' : 'text-green-700'}`}>{x.diff > 0 ? '+' : ''}{x.diff.toFixed(1)}</span> : null}</p>)}</Row>
+              <Row title="반 평균이 높은 문항">{A.highItems.map((x) => <p key={x.n} className="text-sm"><b className="inline-block w-9">{f1(x.now)}</b>{x.n + 1}. {x.q}{x.diff ? <span className={`ml-1 text-xs font-bold ${x.diff < 0 ? 'text-red-600' : 'text-green-700'}`}>{x.diff > 0 ? '+' : ''}{x.diff.toFixed(1)}</span> : null}</p>)}</Row>
+            </div>
+            <div>
+              <Row title="자기평가 평균이 3점보다 낮은 학생"><Names list={A.lowSelf} nm={nm} onPick={pick} /></Row>
+              {prev && <Row title={`${monthLabel(prevMonth)}보다 0.5점 이상 내려간 학생`}><Names list={A.dropSelf} nm={nm} onPick={pick} /></Row>}
+              <Row title="설문을 안 낸 학생"><Names list={A.missing} nm={nm} onPick={pick} empty="모두 냈어요" /></Row>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export { SurveyInsight };

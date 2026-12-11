@@ -1,8 +1,9 @@
 /* 🆕 학급살이 되돌아보기 — 선생님 화면
- * 월별 열기·마감 · 반 전체 요약 · 학생별 달마다 비교 · 응답 원문 · 문항 고치기 · 응답 지우기
+ * 월별 열기·마감 · 반 전체 요약 · 🔎 결과 분석(교우관계 지도, 마감하면 바로 열림 — surveyInsight.jsx) · 학생별 달마다 비교 · 응답 원문 · 문항 고치기 · 응답 지우기
  * 친구 지목은 "확인되지 않은 의견"이라는 안내를 늘 함께 보여 준다 */
 import { useState, useEffect, useMemo } from 'react';
 import { DEFAULT_SURVEY, NONE, TONE, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
+import { SurveyInsight } from './surveyInsight.jsx';
 
 const avg = (arr) => { const v = arr.filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
 const fmt = (n) => (n ? n.toFixed(1) : '-');
@@ -76,7 +77,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
   };
   const toggle = async () => {
     const r = await callAPI(sv.open ? 'closeSurvey' : 'openSurvey', { month, template: sv });
-    if (r) { alertMsg(sv.open ? '마감했어요.' : '다시 열었어요.'); load(); }
+    if (r) { alertMsg(sv.open ? '마감했어요. 결과 분석을 열었어요.' : '다시 열었어요.'); if (sv.open) setView('insight'); load(); }   // 마감하면 바로 분석 화면으로
   };
   const wipe = async () => {
     if (!confirm(monthLabel(month) + ' 설문과 모든 응답을 지울까요? 되돌릴 수 없어요.')) return;
@@ -118,8 +119,8 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
       {!sv ? <p className="text-center text-gray-400 font-bold py-10">아직 연 설문이 없어요. 달을 적고 "이 달 설문 열기"를 눌러 주세요.</p> : (
         <>
           {missing.length > 0 && <p className="text-sm text-gray-500"><b>아직 안 낸 학생:</b> {missing.map((s) => s.name).join(', ')}</p>}
-          <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-fit">
-            {[['summary', '반 전체 요약'], ['student', '학생별 비교'], ['raw', '응답 원문']].map(([k, l]) => (
+          <div className="flex gap-2 text-sm bg-gray-200 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
+            {[['summary', '반 전체 요약'], ['insight', '🔎 결과 분석·관계 지도'], ['student', '학생별 비교'], ['raw', '응답 원문']].map(([k, l]) => (
               <button key={k} type="button" onClick={() => setView(k)} className={`px-4 py-2 rounded-lg font-bold ${view === k ? 'bg-white shadow-sm' : 'text-gray-500'}`}>{l}</button>
             ))}
           </div>
@@ -155,6 +156,8 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
               </div>
             </div>
           )}
+
+          {view === 'insight' && (() => { const pm = months[months.indexOf(month) - 1]; return <SurveyInsight sv={sv} res={res} prev={pm ? allRes[pm] || null : null} month={month} prevMonth={pm} students={students} />; })()}
 
           {view === 'student' && (
             <div className="space-y-4">
