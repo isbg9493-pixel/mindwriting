@@ -2,7 +2,7 @@
  * 월별 열기·마감 · 반 전체 요약 · 🔎 결과 분석(교우관계 지도, 마감하면 바로 열림 — surveyInsight.jsx) · 학생별 달마다 비교 · 응답 원문 · 문항 고치기 · 응답 지우기
  * 친구 지목은 "확인되지 않은 의견"이라는 안내를 늘 함께 보여 준다 */
 import { useState, useEffect, useMemo } from 'react';
-import { DEFAULT_SURVEY, NONE, TONE, KINDS, hasKinds, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
+import { DEFAULT_SURVEY, NONE, TONE, KINDS, hasKinds, kindGroup, qText, monthLabel, thisMonth } from '../lib/surveyTemplate.js';
 import { SurveyInsight } from './surveyInsight.jsx';
 
 const avg = (arr) => { const v = arr.filter((x) => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
@@ -87,10 +87,15 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
   };
 
   /* 반 전체 요약 */
-  const pickItems = useMemo(() => (sv ? sv.blocks || [] : DEFAULT_SURVEY.blocks).flatMap((b) => b.items.filter((i) => i.type === 'pick')), [sv]);
-  const counts = (m, qid) => {
+  /* 고르기 문항 목록. 2-4 는 두 줄로 나눈다(어색·불편 / 친해지고 싶음) — 뜻이 반대라 한데 세면 안 된다. 나눈 줄은 key·kg·tag·title 을 따로 가진다 */
+  const pickItems = useMemo(() => (sv ? sv.blocks || [] : DEFAULT_SURVEY.blocks).flatMap((b) => b.items.filter((i) => i.type === 'pick')).flatMap((it) => (hasKinds(it)
+    ? [Object.assign({}, it, { key: it.id + ':unc', kg: 'unc', tone: 'care', tag: '어색·불편', title: '지금 사이가 어색하거나 불편하다고 고른 친구' }), Object.assign({}, it, { key: it.id + ':want', kg: 'want', tone: 'bond', tag: '친해지고 싶음', title: '아직 어색하지만 친해지고 싶다고 고른 친구' })]
+    : [Object.assign({}, it, { key: it.id })])), [sv]);
+  const inKind = (r, it, id) => !it.kg || kindGroup(((r || {})[it.id + 'k'] || {})[id]) === it.kg;   // 이 응답에서 그 친구를 이 줄(종류)로 골랐나
+  const qLabel = (it) => it.id.replace('q', '').replace('_', '-') + (it.tag ? ' ' + it.tag : '');
+  const counts = (m, it) => {
     const c = {};
-    Object.values(allRes[m] || {}).forEach((r) => (r[qid] || []).forEach((id) => { if (id !== NONE) c[id] = (c[id] || 0) + 1; }));
+    Object.values(allRes[m] || {}).forEach((r) => (r[it.id] || []).forEach((id) => { if (id !== NONE && inKind(r, it, id)) c[id] = (c[id] || 0) + 1; }));
     return c;
   };
 
@@ -139,11 +144,11 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
               </div>
               <div className="space-y-4">
                 {pickItems.map((it) => {
-                  const c = counts(month, it.id); const list = Object.keys(c).sort((a, b) => c[b] - c[a]); const max = list.length ? c[list[0]] : 0;
+                  const c = counts(month, it); const list = Object.keys(c).sort((a, b) => c[b] - c[a]); const max = list.length ? c[list[0]] : 0;
                   const none = Object.values(res).filter((r) => (r[it.id] || []).indexOf(NONE) >= 0).length;
                   return (
-                    <div key={it.id} className="p-4 rounded-2xl bg-white border border-gray-200">
-                      <p className="text-sm font-bold mb-2"><span className={`text-xs px-2 py-0.5 rounded-full mr-1 ${TONE[it.tone].cls}`}>{TONE[it.tone].label}</span>{it.text.split('?')[0].replace(/^\S+\s/, '')}?</p>
+                    <div key={it.key} className="p-4 rounded-2xl bg-white border border-gray-200">
+                      <p className="text-sm font-bold mb-2"><span className={`text-xs px-2 py-0.5 rounded-full mr-1 ${TONE[it.tone].cls}`}>{it.tag ? '2-4 ' + it.tag : TONE[it.tone].label}</span>{it.title || it.text.split('?')[0].replace(/^\S+\s/, '') + '?'}</p>
                       {list.length === 0 ? <p className="text-xs text-gray-400">지목 없음{none ? ' (없음 ' + none + '명)' : ''}</p> : (
                         <div className="space-y-1">
                           {list.slice(0, 8).map((id) => <div key={id} className="flex items-center gap-2 text-sm"><span className="w-16 truncate font-bold">{nm(id)}</span><Bar value={c[id]} max={max} cls={it.tone === 'hard' ? 'bg-red-300' : it.tone === 'care' ? 'bg-amber-300' : 'bg-green-300'} /><span className="w-6 text-right">{c[id]}</span></div>)}
@@ -171,7 +176,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                     <table className="w-full text-sm bg-white rounded-2xl border border-gray-200">
                       <thead><tr className="bg-gray-50 text-gray-500">
                         <th className="p-2 text-left sticky left-0 bg-gray-50">달</th><th className="p-2">자기평가</th>
-                        {pickItems.map((it) => <th key={it.id} className="p-2"><span className={`text-xs px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.id.replace('q', '').replace('_', '-')}</span></th>)}
+                        {pickItems.map((it) => <th key={it.key} className="p-2"><span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${TONE[it.tone].cls}`}>{qLabel(it)}</span></th>)}
                       </tr></thead>
                       <tbody>
                         {months.map((m) => {
@@ -180,13 +185,13 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                             <tr key={m} className={`border-t ${m === month ? 'bg-indigo-50' : ''}`}>
                               <td className={`p-2 font-bold sticky left-0 ${m === month ? 'bg-indigo-50' : 'bg-white'}`}>{monthLabel(m)}</td>
                               <td className="p-2 text-center">{mine ? fmt(avg(mine.self || [])) : <span className="text-gray-300">미응답</span>}</td>
-                              {pickItems.map((it) => { const n = counts(m, it.id)[sid] || 0; return <td key={it.id} className={`p-2 text-center font-bold ${n && it.tone === 'hard' ? 'text-red-600' : n && it.tone === 'care' ? 'text-amber-600' : ''}`}>{n || '·'}</td>; })}
+                              {pickItems.map((it) => { const n = counts(m, it)[sid] || 0; return <td key={it.key} className={`p-2 text-center font-bold ${n && it.tone === 'hard' ? 'text-red-600' : n && it.tone === 'care' ? 'text-amber-600' : ''}`}>{n || '·'}</td>; })}
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
-                    <p className="text-xs text-gray-400 mt-1">숫자 = 그 달에 친구들이 이 학생을 고른 수. 1-1 존중 · 2-1 좋아짐 · 2-3 같이 놂 · 2-4 친해지고 싶음 · 3-1 힘들게 함 · 4-1 도움 필요 · 6-1 속상함 남음</p>
+                    <p className="text-xs text-gray-400 mt-1">숫자 = 그 달에 친구들이 이 학생을 고른 수. 1-1 존중 · 2-1 좋아짐 · 2-3 같이 놂 · 2-4 어색·불편 / 친해지고 싶음 · 3-1 힘들게 함 · 4-1 도움 필요 · 6-1 속상함 남음</p>
                   </div>
                   <div className="p-5 rounded-2xl bg-gray-50 border border-gray-200">
                     <h4 className="font-bold mb-3">🙋 자기평가 문항별 변화</h4>
@@ -199,11 +204,11 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                     <h4 className="font-bold mb-3">💬 {monthLabel(month)}에 친구들이 이 학생을 고르며 쓴 글</h4>
                     {pickItems.map((it) => {
                       const textId = (sv.blocks || []).flatMap((b) => b.items).find((x) => x.of === it.id);
-                      const rows = Object.keys(res).filter((r) => (res[r][it.id] || []).indexOf(sid) >= 0);
+                      const rows = Object.keys(res).filter((r) => (res[r][it.id] || []).indexOf(sid) >= 0 && inKind(res[r], it, sid));
                       if (!rows.length) return null;
                       return (
-                        <div key={it.id} className="mb-3">
-                          <p className="text-xs font-bold mb-1"><span className={`px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.id.replace('q', '').replace('_', '-')} {TONE[it.tone].label}</span> {rows.length}명</p>
+                        <div key={it.key} className="mb-3">
+                          <p className="text-xs font-bold mb-1"><span className={`px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.tag ? qLabel(it) : qLabel(it) + ' ' + TONE[it.tone].label}</span> {rows.length}명</p>
                           {textId && rows.map((r) => <p key={r} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 mb-1"><b className="text-gray-500">{nm(r)}{hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[sid]] ? ' · ' + KINDS[res[r][it.id + 'k'][sid]].short : ''}:</b> {(res[r][it.id + 'r'] || {})[sid] || res[r][textId.id] || '(글 없음)'}</p>)}
                         </div>
                       );
@@ -222,7 +227,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                   <summary className="font-bold cursor-pointer">{nm(r)} <span className="text-xs text-gray-400 font-normal">자기평가 {fmt(avg(res[r].self || []))} · {String(res[r].at || '').slice(0, 10)}</span></summary>
                   <div className="mt-3 space-y-2 text-sm">
                     {(sv.blocks || []).flatMap((b) => b.items).map((it) => (
-                      <div key={it.id}><p className="text-gray-500 text-xs">{it.text}</p><p className="text-gray-800">{it.type === 'pick' ? (res[r][it.id] || []).map((id) => nm(id) + (hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[id]] ? ' (' + KINDS[res[r][it.id + 'k'][id]].short + ')' : '')).join(', ') || '-' : (res[r][it.id] || '-')}</p></div>
+                      <div key={it.id}><p className="text-gray-500 text-xs">{qText(it)}</p><p className="text-gray-800">{it.type === 'pick' ? (res[r][it.id] || []).map((id) => nm(id) + (hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[id]] ? ' (' + KINDS[res[r][it.id + 'k'][id]].short + ')' : '')).join(', ') || '-' : (res[r][it.id] || '-')}</p></div>
                     ))}
                   </div>
                 </details>

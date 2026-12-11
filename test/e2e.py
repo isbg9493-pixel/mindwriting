@@ -454,16 +454,18 @@ async def main():
         assert await st.get_by_role('button', name='없음 · 잘 모르겠음').count() == 3, '2-1·2-3·2-4 에 없음 단추'
         await st.get_by_role('button', name='다음 →').click()
         await st.get_by_text('최별 옆의 단추를 하나 골라 줘').wait_for()
-        await st.locator('[data-kind-row="s03"]').get_by_role('button', name='어색하거나 불편하지만').click()
+        await st.locator('[data-kind-row="s03"]').get_by_role('button', name='지금 사이가 어색하거나 불편해요').click()
         # 🆕 2-5 이유는 고른 친구마다 (따로 있던 2-5 칸은 없어짐)
         assert await st.get_by_text('2-5.').count() == 0 and await st.locator('[data-kind-row="s03"] textarea').input_value() == '더 친해지고 싶어서요.'
         await st.locator('[data-kind-row="s03"] textarea').fill('음')
         await st.get_by_role('button', name='다음 →').click()
-        await st.get_by_text('최별 칸을 조금 더 자세히 써 줘').wait_for()
+        await st.get_by_text('최별 칸에 불편한 이유를 조금 더 자세히 써 줘').wait_for()
+        assert await st.locator('[data-kind-row="s03"] [data-why-label]').inner_text() == '불편한 이유' and '2-4. 우리 반에 ① 지금 사이가 어색하거나 불편한 친구' in await st.locator('body').inner_text()
         await st.locator('[data-kind-row="s03"] textarea').fill('예전에 다퉈서 어색한데 다시 놀고 싶어요.')
         await grids.nth(2).get_by_role('button', name='박솔').click()                       # 한 명 더 골랐다가
         assert await st.locator('[data-kind-row]').count() == 2
-        await st.locator('[data-kind-row="s02"]').get_by_role('button', name='친하지만 더 친해지고').click()
+        await st.locator('[data-kind-row="s02"]').get_by_role('button', name='아직 어색하지만 친해지고 싶어요').click()
+        assert await st.locator('[data-kind-row="s02"] [data-why-label]').inner_text() == '친해지고 싶은 이유'
         await st.locator('[data-kind-row="s02"] textarea').fill('같이 있으면 재미있어서요.')
         await st.locator('[data-kinds]').scroll_into_view_if_needed(); await st.screenshot(path=f'{SHOTS}/s-survey-kinds.png')
         await grids.nth(2).get_by_role('button', name='박솔').click()                       # 다시 뺌 → 그 친구 것은 저장 안 됨
@@ -492,9 +494,9 @@ async def main():
         await st.get_by_text('설문을 냈어!').wait_for()
         r = TREE['years']['2026']['surveyRes']['2026-12']['s01']
         assert r['q1_1'] == ['s02'] and r['q3_2'] == '' and len(r['self']) == 15 and r['self'][0] == 4, r
-        assert r['q2_4'] == ['s03'] and r['q2_4k'] == {'s03': 'awk'} and r['q2_1'] == ['s03'], r
+        assert r['q2_4'] == ['s03'] and r['q2_4k'] == {'s03': 'unc'} and r['q2_1'] == ['s03'], r
         assert r['q6_1'] == ['s02'] and r['q6_1r'] == {'s02': '놀릴 때 그만하라고 했는데 계속했어. 사과해 주면 좋겠어.'} and r['q6_2'].startswith('박솔: 놀릴 때') and 'q6_1k' not in r, r
-        assert r['q2_4r'] == {'s03': '예전에 다퉈서 어색한데 다시 놀고 싶어요.'} and r['q2_5'] == '최별: 예전에 다퉈서 어색한데 다시 놀고 싶어요.', r
+        assert r['q2_4r'] == {'s03': '예전에 다퉈서 어색한데 다시 놀고 싶어요.'} and r['q2_5'] == '최별(어색·불편): 예전에 다퉈서 어색한데 다시 놀고 싶어요.', r
         assert await st.get_by_text('12월 학급살이 되돌아보기').count() == 0, '낸 뒤엔 카드가 사라짐'
         await te.reload(); await te.get_by_role('button', name='학급살이 설문').click()
         await te.get_by_text('응답 1 / 3명').wait_for()

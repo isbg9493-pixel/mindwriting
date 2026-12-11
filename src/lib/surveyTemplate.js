@@ -11,12 +11,27 @@ export const NONE = '_none';
 /** 친구 고르기 문항의 '없음' 단추 글 — 문항에 none 이 따로 없으면 이것(2026-12-12: 자기평가를 뺀 모든 고르기 문항에 '없음·잘 모르겠음'). 이미 열어 둔 달의 설문에도 적용된다 */
 export const NONE_LABEL = '없음 · 잘 모르겠음';
 export const noneOf = (it) => (it && it.none) || NONE_LABEL;
-/** 2-4 처럼 '고른 친구마다 어느 쪽인지' 고르는 문항: item.kinds 가 있거나 id 가 q2_4 (이미 열어 둔 달에도 적용). 답은 {문항id + 'k'}: {친구: 'awk'|'close'} */
-export const KINDS = { awk: { label: '어색하거나 불편하지만 잘 지내고 싶어요', short: '어색·불편', icon: '🌱' }, close: { label: '친하지만 더 친해지고 싶어요', short: '더 친해지고 싶음', icon: '💛' } };
+/** 2-4 처럼 '고른 친구마다 어느 쪽인지' 고르는 문항: item.kinds 가 있거나 id 가 q2_4 (이미 열어 둔 달에도 적용). 답은 {문항id + 'k'}: {친구: 종류}
+ *  2026-12-12 다시 정리: ① unc = 지금 사이가 어색하거나 불편한 친구(→ 불편한 이유) ② want = 아직 어색하지만 친해지고 싶은 친구(→ 친해지고 싶은 이유).
+ *  awk·close 는 그날 아침 몇 시간만 쓰인 옛 종류 — 고를 수는 없고 선생님 화면에 표시만 한다(awk 는 unc 쪽, close 는 want 쪽으로 묶음: kindGroup) */
+export const KINDS = {
+  unc: { label: '지금 사이가 어색하거나 불편해요', short: '어색·불편', icon: '😶', why: '불편한 이유', hint: '무슨 일이 있었는지, 어떤 점이 불편한지 써 줘' },
+  want: { label: '아직 어색하지만 친해지고 싶어요', short: '친해지고 싶음', icon: '🌱', why: '친해지고 싶은 이유', hint: '어떤 점이 좋아 보이는지, 같이 해 보고 싶은 것을 써 줘' },
+  awk: { old: true, label: '어색하거나 불편하지만 잘 지내고 싶어요', short: '어색·불편(잘 지내고 싶음)', icon: '😶', why: '이유', hint: '' },
+  close: { old: true, label: '친하지만 더 친해지고 싶어요', short: '더 친해지고 싶음', icon: '🌱', why: '이유', hint: '' }
+};
+export const KIND_PICK = ['unc', 'want'];   // 학생이 고를 수 있는 종류
+/** 종류를 두 묶음으로: 'unc'(어색·불편) | 'want'(친해지고 싶음). 종류가 없는 예전 응답은 want(그때 질문이 '친해지고 싶은 친구'였다) */
+export const kindGroup = (k) => (k === 'unc' || k === 'awk' ? 'unc' : 'want');
+/** 2-4 질문 글·묶음 제목 — 이미 열어 둔 달(문항 복사본이 옛 글)에도 새 글이 보이게 화면이 이것을 쓴다 */
+export const Q24_TEXT = '2-4. 우리 반에 ① 지금 사이가 어색하거나 불편한 친구, 또는 ② 아직 어색하지만 친해지고 싶은 친구가 있나요? 있다면 모두 골라 주세요. (고른 친구마다 어느 쪽인지 누르고 이유를 써 주세요)';
+export const Q24_BLOCK = '좋아진 친구, 어색하거나 친해지고 싶은 친구';
+export const qText = (it) => (it && it.id === 'q2_4' ? Q24_TEXT : (it && it.text) || '');
+export const blockTitle = (b) => ((b.items || []).some((x) => x.id === 'q2_4') ? Q24_BLOCK : b.title);
 export const hasKinds = (it) => !!it && it.type === 'pick' && (it.kinds === true || it.id === 'q2_4');
 /** 고른 친구마다 이유를 따로 쓰는 문항: 2-4(→2-5) 와 6-1(→6-2, 2026-12-12). item.each 가 있거나 id 가 q6_1 (이미 열어 둔 달에도 적용). 답은 {문항id + 'r'}: {친구: 글} */
 export const hasWhy = (it) => hasKinds(it) || (!!it && it.type === 'pick' && (it.each === true || it.id === 'q6_1'));
-export const WHY_HINT = { q2_4: '(더 친하게 지내고 싶은 이유, 어색한 이유 등)', q6_1: '(무슨 일 때문인지, 그 친구가 어떻게 노력하면 좋겠는지 이야기하듯)' };
+export const WHY_HINT = { q2_4: '', q6_1: '(무슨 일 때문인지, 그 친구가 어떻게 노력하면 좋겠는지 이야기하듯)' };
 
 export const DEFAULT_SURVEY = {
   title: '학급살이 되돌아보기',
@@ -44,12 +59,12 @@ export const DEFAULT_SURVEY = {
       { id: 'q1_1', type: 'pick', tone: 'good', text: '1-1. 이번 달에 친구들을 차별하지 않고 친절한 말과 행동으로 잘 대해 주며 존중하고 있는 친구들은 누구입니까? (여러 명 선택 가능)' },
       { id: 'q1_2', type: 'text', of: 'q1_1', text: '1-2. 위에서 선택한 친구가 어떻게 친구들을 차별하지 않고 친절한 말과 행동으로 잘 대해 주며 존중해 주었는지 직접 보거나 겪은 일, 들은 일을 이것저것 자세하게 써 보세요!' }
     ] },
-    { title: '좋아진 친구, 친해지고 싶은 친구', items: [
+    { title: Q24_BLOCK, items: [
       { id: 'q2_1', type: 'pick', tone: 'good', text: '2-1. 월 초에 비해서 말과 행동이 좋아졌다고 생각하는 친구는 누구입니까? (여러 명 선택 가능)' },
       { id: 'q2_2', type: 'text', of: 'q2_1', text: '2-2. 위에서 선택한 친구가 구체적으로 어떻게 말이나 행동이 좋아졌는지 자세히 써 주세요. (자세하게 써 주면 그 친구가 더 잘할 수 있겠지요😊)' },
       { id: 'q2_3', type: 'pick', tone: 'bond', text: '2-3. 이번 달에 자주 대화하고 같이 즐겁게 놀았던 친구는 누구인가요? (여러 명 선택 가능)' },
-      { id: 'q2_4', type: 'pick', tone: 'bond', kinds: true, text: '2-4. 아직은 어색하지만 친해지고 싶거나, 과거에 있었던 일 때문에 불편하지만 다시 잘 지내고 싶은 친구가 있다면 누구인가요? 친하지만 좀 더 친해지고 싶은 친구도 좋아요. (고른 친구마다 어느 쪽인지 눌러 주세요)' },
-      { id: 'q2_5', type: 'text', of: 'q2_4', text: '2-5. 선택에 대한 이유를 써 주세요. (더 친하게 지내고 싶은 이유, 어색한 이유 등)' }
+      { id: 'q2_4', type: 'pick', tone: 'bond', kinds: true, text: Q24_TEXT },
+      { id: 'q2_5', type: 'text', of: 'q2_4', text: '2-5. 위에서 고른 까닭을 써 주세요. (불편한 이유 / 친해지고 싶은 이유 — 친구마다 따로 씁니다)' }
     ] },
     { title: '힘들게 하는 말과 행동', items: [
       { id: 'q3_1', type: 'pick', tone: 'hard', none: '없다고 생각합니다', text: '3-1. 다른 친구를 놀리는 말 또는 비꼬는 말, 따돌리는 말 등을 해서 다른 친구에게 상처를 주거나 폭력적인 말, 폭력적인 행동으로 다른 친구들을 힘들게 하는 친구는 누구입니까? (여러 명 선택 가능)' },

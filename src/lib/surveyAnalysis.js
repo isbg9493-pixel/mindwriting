@@ -8,7 +8,7 @@
  *   - 살펴볼 점: 아무도 고르지 않은 학생, 서로 고른 친구가 없는 학생, 여러 명이 힘들다고 한 학생 …
  * 평가 문장은 만들지 않는다. 숫자와 사실만 — 판단은 선생님이 상담·관찰로.
  */
-import { NONE } from './surveyTemplate.js';
+import { NONE, kindGroup } from './surveyTemplate.js';
 
 /* 문항 id (기본 설문 기준). 설문에 그 문항이 없으면 그 부분만 비어 나온다 */
 export const Q = { respect: 'q1_1', better: 'q2_1', play: 'q2_3', want: 'q2_4', hard: 'q3_1', care: 'q4_1', upset: 'q6_1' };
@@ -76,10 +76,12 @@ export function analyze(sv, res, prev, students) {
   const hard = list(R.hard, hardMin), hardFew = list(R.hard, 1).filter((x) => x.n < hardMin);
   const care = list(R.care, 1);
   const up = splitMutual(E.upset);
-  const want = splitMutual(E.want);
-  /* 2-4 에서 '어색하거나 불편하지만 잘 지내고 싶다'고 고른 선 (2026-12-12 부터 친구마다 고름 — 예전 응답에는 없다) */
+  /* 2-4 는 뜻이 다른 두 가지를 함께 묻는다 → 선을 둘로 가른다: unc = 지금 사이가 어색하거나 불편함 / wish = 아직 어색하지만 친해지고 싶음(종류 없는 예전 응답 포함) */
   const kindOf = (a, b) => ((res[a] || {})[Q.want + 'k'] || {})[b] || '';
-  const awk = E.want.filter(([a, b]) => kindOf(a, b) === 'awk');
+  E.unc = E.want.filter(([a, b]) => kindGroup(kindOf(a, b)) === 'unc');
+  E.wish = E.want.filter(([a, b]) => kindGroup(kindOf(a, b)) === 'want');
+  R.unc = received(E.unc); R.wish = received(E.wish);
+  const want = splitMutual(E.wish), unc = splitMutual(E.unc);
   const praise = {}; ids.forEach((i) => { const n = (R.respect[i] || 0) + (R.better[i] || 0); if (n) praise[i] = n; });
   const noPraise = enough ? ids.filter((i) => !praise[i]) : [];
 
@@ -105,7 +107,7 @@ export function analyze(sv, res, prev, students) {
     ids, answered, missing, enough, edges: E, recv: R, sent,
     mutual: play.mutual, oneWay: play.oneWay, mutualOf, groups, grouped,
     unchosen, noMutual, pickedNone, hard, hardFew, hardMin, care,
-    upsetMutual: up.mutual, upsetOne: up.oneWay, wantMutual: want.mutual, wantOne: want.oneWay, awk, kindOf,
+    upsetMutual: up.mutual, upsetOne: up.oneWay, wantMutual: want.mutual, wantOne: want.oneWay, uncMutual: unc.mutual, uncOne: unc.oneWay, kindOf,
     praise: list(praise, 1), noPraise,
     selfAvg, prevAvg, lowSelf, dropSelf, items, lowItems: ranked.slice(0, 3), highItems: ranked.slice(-3).reverse(),
     classSelf: avg(answered.map((i) => selfAvg[i])), change
