@@ -1,8 +1,9 @@
 /* 🔎 학급살이 설문 결과 분석 + 🕸️ 교우관계 지도 (2026-12-12) — 선생님 화면 '결과 분석' 탭
  * 계산은 lib/surveyAnalysis.js (브라우저 안에서만, 응답을 밖으로 보내지 않는다).
+ * 지도는 🧊 입체(기본 — 끌어서 돌려 봄, 가까운 학생이 크고 진하게) / ▦ 평면 두 가지. 입체도 SVG 로 직접 비춘다(three.js 없음).
  * 평가 문장은 만들지 않는다 — 누가 누구를 골랐는지 세고 묶어서 보여 줄 뿐. 안내 글(확인 안 된 의견)을 늘 함께 둔다. */
-import { useMemo, useState } from 'react';
-import { analyze, layout } from '../lib/surveyAnalysis.js';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { analyze, layout, layout3d, project } from '../lib/surveyAnalysis.js';
 import { monthLabel } from '../lib/surveyTemplate.js';
 
 const W = 960, H = 620;
@@ -33,23 +34,50 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const nm = (id) => names[id] || '(지운 학생)';
   const A = useMemo(() => analyze(sv, res, prev, students), [sv, res, prev, students]);
   const pos = useMemo(() => layout(A.ids, A.mutual, A.oneWay, W, H), [A]);
+  /* 🧊 입체: 자리는 한 번 계산해 두고, 돌리는 각도(rot)만 바꿔 다시 비춘다 */
+  const pos3 = useMemo(() => layout3d(A.ids, A.mutual, A.oneWay), [A]);
+  const [mode, setMode] = useState('3d');
+  const [rot, setRot] = useState({ a: 0.6, b: -0.32 });
+  const [spin, setSpin] = useState(false);
+  const drag = useRef(null);
+  useEffect(() => {   // 천천히 돌리기 (끄면 멈춤 — 기본은 꺼짐: 끌어서 돌린다)
+    if (!spin || mode !== '3d') return undefined;
+    let id = 0, last = 0;
+    const tick = (t) => { const dt = last ? t - last : 0; last = t; if (dt && !drag.current) setRot((r) => ({ a: r.a + dt * 0.00035, b: r.b })); id = requestAnimationFrame(tick); };   // dt 는 미리 셈한다 — setRot 안의 함수는 나중에 불려서 그때는 last 가 이미 바뀌어 있다
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [spin, mode]);
+  const onDown = (e) => { if (mode !== '3d') return; drag.current = { x: e.clientX, y: e.clientY, a: rot.a, b: rot.b, moved: false }; };
+  const onMove = (e) => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
+    if (d.moved) { e.preventDefault(); setRot({ a: d.a + dx * 0.008, b: Math.max(-1.3, Math.min(1.3, d.b - dy * 0.008)) }); }
+  };
+  const onUp = () => { const d = drag.current; drag.current = null; if (d && d.moved) justDragged.current = Date.now(); };
+  const justDragged = useRef(0);
+  const tapNode = (i) => { if (Date.now() - justDragged.current < 250) return; setFocus(focus === i ? '' : i); };   // 돌리다 손을 뗀 것은 누르기로 치지 않는다
   const pick = (id) => { setFocus(focus === id ? '' : id); const el = document.getElementById('sociomap'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
 
   if (A.answered.length === 0) return <p className="text-center text-gray-400 font-bold py-10">아직 응답이 없어요. 학생들이 설문을 내면 여기에 분석이 나와요.</p>;
 
   const maxIn = Math.max(1, ...A.ids.map((i) => A.recv.play[i] || 0));
   /* 이름표 크기: 많이 골린 학생일수록 크게 */
-  const box = (i) => { const s = 0.86 + ((A.recv.play[i] || 0) / maxIn) * 0.42; return { s, w: Math.max(54, nm(i).length * 15 + 18) * s, h: 28 * s }; };
-  /* 그림 테두리: 학생들이 놓인 자리에 맞춰 잘라 빈 곳을 줄인다 */
+  const is3 = mode === '3d';
+  /* 화면 자리 P[i] = {x, y, k(배율), z(깊이)} — 평면이면 k=1 */
+  const P = {}; A.ids.forEach((i) => { if (is3) { const q = project(pos3[i], rot.a, rot.b, W / 2, H / 2, 236); q.x = W / 2 + (q.x - W / 2) * 1.5; P[i] = q; } else P[i] = { x: pos[i].x, y: pos[i].y, k: 1, z: 0 }; });   // 그림이 가로로 길어서 입체는 가로로 1.5배 펼친다
+  const box = (i) => { const s = (0.86 + ((A.recv.play[i] || 0) / maxIn) * 0.42) * P[i].k; return { s, w: Math.max(54, nm(i).length * 15 + 18) * s, h: 28 * s }; };
+  const near = (i) => (is3 ? Math.max(0, Math.min(1, (P[i].z + 1) / 2)) : 1);   // 0 = 가장 멀리, 1 = 가장 가까이
+  /* 그림 테두리: 평면은 학생들이 놓인 자리에 맞춰 잘라 빈 곳을 줄이고, 입체는 돌려도 흔들리지 않게 고정 */
   const xs = A.ids.map((i) => pos[i].x), ys = A.ids.map((i) => pos[i].y);
-  const vb = [Math.min(...xs) - 70, Math.min(...ys) - 48, Math.max(...xs) - Math.min(...xs) + 140, Math.max(Math.max(...ys) - Math.min(...ys) + 96, 260)];
+  const vb = is3 ? [0, 0, W, H] : [Math.min(...xs) - 70, Math.min(...ys) - 48, Math.max(...xs) - Math.min(...xs) + 140, Math.max(Math.max(...ys) - Math.min(...ys) + 96, 260)];
+  const order = A.ids.slice().sort((a, b) => P[a].z - P[b].z);   // 먼 학생부터 그려 가까운 이름표가 위에
   /* 선 하나: 받는 쪽 이름표 테두리 앞에서 멈춰 화살촉이 보이게 */
   const line = (a, b, o) => {
-    const p = pos[a], q = pos[b]; if (!p || !q) return null;
-    const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1, bb = box(b);
+    const p = P[a], q = P[b]; if (!p || !q) return null;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1, bb = box(b), dep = is3 ? 0.3 + 0.7 * (near(a) + near(b)) / 2 : 1;
     const cut = o.arrow ? Math.min(d - 4, Math.min(bb.w / 2 / (Math.abs(dx) / d || 0.001), bb.h / 2 / (Math.abs(dy) / d || 0.001)) + 5) : 0;
     const on = !focus || a === focus || b === focus;
-    return <line key={o.id + a + b} x1={p.x} y1={p.y} x2={q.x - dx / d * cut} y2={q.y - dy / d * cut} stroke={o.color} strokeWidth={o.w} strokeDasharray={o.dash} strokeLinecap="round" opacity={on ? o.op : 0.07} markerEnd={o.arrow ? 'url(#ah-' + o.id + ')' : undefined} />;
+    return <line key={o.id + a + b} x1={p.x} y1={p.y} x2={q.x - dx / d * cut} y2={q.y - dy / d * cut} stroke={o.color} strokeWidth={o.w * (is3 ? 0.55 + 0.6 * (near(a) + near(b)) / 2 : 1)} strokeDasharray={o.dash} strokeLinecap="round" opacity={on ? o.op * dep : 0.07} markerEnd={o.arrow ? 'url(#ah-' + o.id + ')' : undefined} />;
   };
   const fx = focus && { in: A.edges.play.filter(([, t]) => t === focus).map(([f]) => f), out: A.edges.play.filter(([f]) => f === focus).map(([, t]) => t) };
 
@@ -62,7 +90,16 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
           <h4 className="font-bold text-lg">🕸️ {monthLabel(month)} 교우관계 지도</h4>
           <span className="text-xs text-gray-500">2-3 "자주 대화하고 같이 즐겁게 놀았던 친구"로 그렸어요</span>
+          <span className="flex-1"></span>
+          <span className="inline-flex text-sm bg-gray-200 p-1 rounded-xl" data-mapmode>
+            {[['3d', '🧊 입체'], ['2d', '▦ 평면']].map(([k, l]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)} className={`px-3 py-1.5 rounded-lg font-bold ${mode === k ? 'bg-white shadow-sm' : 'text-gray-500'}`}>{l}</button>)}
+          </span>
         </div>
+        {is3 && <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600 mb-2">
+          <span>지도를 <b>끌어서 돌려</b> 보세요. 가까운 학생은 크고 진하게, 먼 학생은 작고 흐리게 보여요.</span>
+          <button type="button" onClick={() => setSpin(!spin)} aria-pressed={spin} className={`px-3 py-1.5 rounded-lg text-sm font-bold border ${spin ? 'bg-gray-800 text-white border-gray-800' : 'bg-white border-gray-200'}`}>{spin ? '⏸ 멈추기' : '▶ 천천히 돌리기'}</button>
+          <button type="button" onClick={() => { setSpin(false); setRot({ a: 0.6, b: -0.32 }); }} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-white border border-gray-200">처음 각도로</button>
+        </p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-600 mb-3">
           <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="32" y2="4" stroke="#3f4a8a" strokeWidth="4" strokeLinecap="round" /></svg>서로 고름</span>
           <span className="inline-flex items-center gap-1.5"><svg width="34" height="8"><line x1="2" y1="4" x2="26" y2="4" stroke="#9aa3b5" strokeWidth="1.5" /><path d="M26 0.5 L33 4 L26 7.5 Z" fill="#9aa3b5" /></svg>한쪽만 고름</span>
@@ -79,22 +116,23 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
           {focus && <button type="button" onClick={() => setFocus('')} className="px-3 py-2 rounded-xl text-sm font-bold bg-indigo-100 text-indigo-800">✕ {nm(focus)} 선만 보기 끄기</button>}
         </div>
         <div className="overflow-x-auto rounded-xl bg-[#f6f7fb] border border-gray-100">
-          <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh' }} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
+          <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh', touchAction: is3 ? 'none' : 'auto', cursor: is3 ? 'grab' : 'default', userSelect: 'none' }} data-mode={mode}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onPointerCancel={onUp} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
             <defs>
               {[['play', '#9aa3b5'], ['awk', '#d9822b']].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}
             </defs>
             {A.oneWay.map(([a, b]) => line(a, b, { id: 'play', color: '#9aa3b5', w: 1.4, op: 0.75, arrow: true }))}
             {A.mutual.map(([a, b]) => line(a, b, { id: 'm', color: '#3f4a8a', w: 4.5, op: 0.9 }))}
             {LAYERS.filter((l) => layers[l.k]).map((l) => A.edges[l.k].map(([a, b]) => { const aw = l.k === 'want' && A.kindOf(a, b) === 'awk'; return line(a, b, { id: aw ? 'awk' : l.k, color: aw ? '#d9822b' : l.color, w: 2.4, op: 0.95, dash: l.dash, arrow: true }); }))}
-            {A.ids.map((i) => {
-              const p = pos[i]; if (!p) return null;
+            {order.map((i) => {
+              const p = P[i]; if (!p) return null;
               const n = A.recv.play[i] || 0, { s, w, h } = box(i);
               const lone = A.enough && !n, off = !res[i], on = !focus || i === focus || (fx && (fx.in.indexOf(i) >= 0 || fx.out.indexOf(i) >= 0));
               return (
-                <g key={i} transform={`translate(${p.x},${p.y})`} opacity={on ? 1 : 0.22} onClick={() => setFocus(focus === i ? '' : i)} style={{ cursor: 'pointer' }} data-node={i}>
+                <g key={i} transform={`translate(${p.x},${p.y})`} opacity={on ? (is3 ? 0.62 + 0.38 * near(i) : 1) : 0.22} onClick={() => tapNode(i)} style={{ cursor: 'pointer' }} data-node={i}>
                   <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} fill={i === focus ? '#3f4a8a' : lone ? '#fff3d6' : '#fff'} stroke={i === focus ? '#3f4a8a' : lone ? '#d99a1c' : off ? '#9aa3b5' : '#c9cfdd'} strokeWidth={lone || i === focus ? 2.2 : 1.4} strokeDasharray={off ? '4 3' : undefined} />
                   <text textAnchor="middle" dominantBaseline="central" fontSize={13.5 * s} fontWeight="700" fill={i === focus ? '#fff' : '#24262e'}>{nm(i)}</text>
-                  {n > 0 && <text x={w / 2 - 2} y={-h / 2 - 3} textAnchor="end" fontSize="10.5" fontWeight="700" fill="#5a6072">{n}</text>}
+                  {n > 0 && <text x={w / 2 - 2} y={-h / 2 - 3} textAnchor="end" fontSize={10.5 * Math.max(0.8, p.k)} fontWeight="700" fill="#5a6072">{n}</text>}
                 </g>
               );
             })}

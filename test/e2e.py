@@ -455,9 +455,16 @@ async def main():
         await st.get_by_role('button', name='다음 →').click()
         await st.get_by_text('최별 옆의 단추를 하나 골라 줘').wait_for()
         await st.locator('[data-kind-row="s03"]').get_by_role('button', name='어색하거나 불편하지만').click()
+        # 🆕 2-5 이유는 고른 친구마다 (따로 있던 2-5 칸은 없어짐)
+        assert await st.get_by_text('2-5.').count() == 0 and await st.locator('[data-kind-row="s03"] textarea').input_value() == '더 친해지고 싶어서요.'
+        await st.locator('[data-kind-row="s03"] textarea').fill('음')
+        await st.get_by_role('button', name='다음 →').click()
+        await st.get_by_text('최별을(를) 고른 이유를 조금 더 자세히 써 줘').wait_for()
+        await st.locator('[data-kind-row="s03"] textarea').fill('예전에 다퉈서 어색한데 다시 놀고 싶어요.')
         await grids.nth(2).get_by_role('button', name='박솔').click()                       # 한 명 더 골랐다가
         assert await st.locator('[data-kind-row]').count() == 2
         await st.locator('[data-kind-row="s02"]').get_by_role('button', name='친하지만 더 친해지고').click()
+        await st.locator('[data-kind-row="s02"] textarea').fill('같이 있으면 재미있어서요.')
         await st.locator('[data-kinds]').scroll_into_view_if_needed(); await st.screenshot(path=f'{SHOTS}/s-survey-kinds.png')
         await grids.nth(2).get_by_role('button', name='박솔').click()                       # 다시 뺌 → 그 친구 것은 저장 안 됨
         await grids.nth(0).get_by_role('button', name='없음 · 잘 모르겠음').click()           # 2-1 을 없음으로 → 2-2 는 건너뜀
@@ -481,6 +488,7 @@ async def main():
         r = TREE['years']['2026']['surveyRes']['2026-12']['s01']
         assert r['q1_1'] == ['s02'] and r['q3_2'] == '' and len(r['self']) == 15 and r['self'][0] == 4, r
         assert r['q2_4'] == ['s03'] and r['q2_4k'] == {'s03': 'awk'} and r['q2_1'] == ['s03'], r
+        assert r['q2_4r'] == {'s03': '예전에 다퉈서 어색한데 다시 놀고 싶어요.'} and r['q2_5'] == '최별: 예전에 다퉈서 어색한데 다시 놀고 싶어요.', r
         assert await st.get_by_text('12월 학급살이 되돌아보기').count() == 0, '낸 뒤엔 카드가 사라짐'
         await te.reload(); await te.get_by_role('button', name='학급살이 설문').click()
         await te.get_by_text('응답 1 / 3명').wait_for()

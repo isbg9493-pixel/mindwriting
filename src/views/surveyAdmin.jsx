@@ -204,7 +204,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                       return (
                         <div key={it.id} className="mb-3">
                           <p className="text-xs font-bold mb-1"><span className={`px-1.5 py-0.5 rounded ${TONE[it.tone].cls}`}>{it.id.replace('q', '').replace('_', '-')} {TONE[it.tone].label}</span> {rows.length}명</p>
-                          {textId && rows.map((r) => <p key={r} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 mb-1"><b className="text-gray-500">{nm(r)}{hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[sid]] ? ' · ' + KINDS[res[r][it.id + 'k'][sid]].short : ''}:</b> {res[r][textId.id] || '(글 없음)'}</p>)}
+                          {textId && rows.map((r) => <p key={r} className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2 mb-1"><b className="text-gray-500">{nm(r)}{hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[sid]] ? ' · ' + KINDS[res[r][it.id + 'k'][sid]].short : ''}:</b> {(res[r][it.id + 'r'] || {})[sid] || res[r][textId.id] || '(글 없음)'}</p>)}
                         </div>
                       );
                     })}

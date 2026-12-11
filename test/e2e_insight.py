@@ -49,6 +49,28 @@ async def main():
         await te.locator('[data-insight]').wait_for()
         assert await te.get_by_text('아직 응답을 받는 중이에요').count() == 1, '진행 중 안내'
         assert await te.locator('#sociomap [data-node]').count() == 19, '이름표 19개'
+        # 🧊 입체가 기본: 끌면 돌아가고(이름표 자리가 바뀜), 끌다 놓은 것은 누르기로 치지 않음, 평면으로 바꿀 수 있음
+        assert await te.locator('#sociomap svg[role=img]').get_attribute('data-mode') == '3d'
+        tr0 = await te.locator('[data-node="s01"]').get_attribute('transform')
+        await te.locator('#sociomap svg[role=img]').scroll_into_view_if_needed()
+        bx = await te.locator('#sociomap svg[role=img]').bounding_box()
+        mx, my = bx['x'] + bx['width'] * 0.5, bx['y'] + bx['height'] * 0.5
+        if not os.environ.get('PHONE'):   # (폰 흉내에서는 마우스 끌기를 못 해 건너뜀)
+            await te.mouse.move(mx, my); await te.mouse.down(); await te.mouse.move(mx + 140, my + 30, steps=6); await te.mouse.up()
+            tr1 = await te.locator('[data-node="s01"]').get_attribute('transform')
+            assert tr0 != tr1, '끌면 지도가 돌아감'
+            assert await te.locator('[data-focus]').count() == 0, '돌린 것은 이름 누르기가 아님'
+        ops = set([await te.locator(f'[data-node="{i}"]').get_attribute('opacity') for i in IDS]); assert len(ops) > 5, '깊이에 따라 진하기가 다름'
+        await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight-3d.png')
+        await te.get_by_role('button', name='처음 각도로').click()
+        assert await te.locator('[data-node="s01"]').get_attribute('transform') == tr0, '처음 각도로'
+        await te.get_by_role('button', name='▶ 천천히 돌리기').click(); await te.wait_for_timeout(500)
+        assert await te.locator('[data-node="s01"]').get_attribute('transform') != tr0, '천천히 돌리기'
+        await te.get_by_role('button', name='⏸ 멈추기').click()
+        await te.get_by_role('button', name='▦ 평면').click()
+        assert await te.locator('#sociomap svg[role=img]').get_attribute('data-mode') == '2d' and await te.locator('#sociomap [data-node]').count() == 19
+        assert await te.get_by_role('button', name='처음 각도로').count() == 0
+        await te.get_by_role('button', name='🧊 입체').click()
         lines = await te.locator('#sociomap svg[role=img] > line').count()
         assert lines == 12 + 4, f'서로 고른 12쌍 + 한쪽만 4개 = 16선 (지금 {lines})'
         txt = await te.locator('[data-insight]').inner_text()
@@ -64,13 +86,14 @@ async def main():
         assert await te.locator('#sociomap svg[role=img] > line').count() == 16 + 3, '6-1 선 3개가 더해짐'
         await te.get_by_text('속상한 마음이 남은 친구 (6-1)').click()
         # 이름 눌러 보기 (목록의 단추 → 지도에서 그 학생만)
-        await te.locator('[data-node="s11"]').click()
+        await te.locator('[data-node="s11"]').dispatch_event('click')   # 입체에서는 이름표가 겹쳐 보일 수 있어 직접 누름
         f = await te.locator('[data-focus]').inner_text()
         assert '신지호' in f and '서로 고른 친구 박서준' in f and '고른 친구 2명' in f and '안예린' in f, f
         dim = await te.locator('#sociomap [data-node="s16"]').get_attribute('opacity')
         assert dim == '0.22', '상관없는 학생은 흐리게'
+        await te.wait_for_timeout(200)
         await te.screenshot(path=f'{e2e.SHOTS}/t-survey-insight-focus.png')
-        await te.locator('[data-node="s11"]').click()
+        await te.locator('[data-node="s11"]').dispatch_event('click')   # 입체에서는 이름표가 겹쳐 보일 수 있어 직접 누름
         assert await te.locator('[data-focus]').count() == 0
         # 가로 넘침
         over = await te.evaluate('document.documentElement.scrollWidth - innerWidth')

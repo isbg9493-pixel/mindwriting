@@ -1,5 +1,5 @@
 /* 설문 분석 계산 시험:  npx esbuild test/analysis.test.mjs --bundle --platform=node --format=esm --log-level=error | node --input-type=module */
-import { analyze, layout, edgesOf, splitMutual, groupsOf, Q } from '../src/lib/surveyAnalysis.js';
+import { analyze, layout, layout3d, project, edgesOf, splitMutual, groupsOf, Q } from '../src/lib/surveyAnalysis.js';
 import { NONE, DEFAULT_SURVEY } from '../src/lib/surveyTemplate.js';
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('  ✗ ' + m); } else console.log('  ✓ ' + m); };
 const S = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id, name: id.toUpperCase() }));
@@ -39,4 +39,15 @@ ok(lap === 0, '이름표가 겹치지 않음 (겹친 쌍 ' + lap + ')');
 const dist = (a, b) => Math.hypot(p1[a].x - p1[b].x, p1[a].y - p1[b].y);
 ok(dist('s0', 's1') < dist('s0', 's15'), '서로 고른 친구가 더 가까이');
 ok(Object.keys(layout(['x'], [], [], 960, 620)).length === 1 && Object.keys(layout([], [], [], 960, 620)).length === 0, '1명·0명도 오류 없음');
+/* 입체 자리 */
+const q1 = layout3d(many, mm, []), q2 = layout3d(many, mm, []);
+ok(JSON.stringify(q1) === JSON.stringify(q2) && many.every((s) => ['x', 'y', 'z'].every((c) => isFinite(q1[s][c]) && Math.abs(q1[s][c]) <= 1.0001)), '입체 자리도 늘 같고 반지름 1 안');
+const d3 = (a, b) => Math.hypot(q1[a].x - q1[b].x, q1[a].y - q1[b].y, q1[a].z - q1[b].z);
+let closeN = 0, minD = 9; for (let i = 0; i < 30; i++) for (let j = i + 1; j < 30; j++) minD = Math.min(minD, d3(many[i], many[j]));
+mm.forEach(([a, b]) => { if (d3(a, b) < d3(a, many[(many.indexOf(a) + 15) % 30])) closeN++; });
+ok(minD > 0.08 && closeN >= mm.length * 0.85, '입체: 겹친 학생 없음(가장 가까운 거리 ' + minD.toFixed(2) + '), 서로 고른 친구가 더 가까이(' + closeN + '/' + mm.length + ')');
+const zs = many.map((s) => q1[s].z); ok(Math.max(...zs) - Math.min(...zs) > 0.8, '입체: 깊이 방향으로도 퍼져 있음');
+const pj = project({ x: 0, y: 0, z: 1 }, 0, 0, 480, 310, 200), pk = project({ x: 0, y: 0, z: -1 }, 0, 0, 480, 310, 200), pr = project({ x: 1, y: 0, z: 0 }, Math.PI / 2, 0, 480, 310, 200);
+ok(pj.k > 1 && pk.k < 1 && Math.abs(pj.x - 480) < 1e-6 && Math.abs(pr.z + 1) < 1e-6, '비추기: 가까우면 크게·멀면 작게, 90° 돌리면 옆이 뒤로');
+ok(Object.keys(layout3d(['x'], [], [])).length === 1 && Object.keys(layout3d([], [], [])).length === 0, '입체 1명·0명도 오류 없음');
 console.log(fail ? '실패 ' + fail + '개' : '모두 통과 ✅'); process.exit(fail ? 1 : 0);

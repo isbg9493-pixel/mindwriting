@@ -157,3 +157,54 @@ export function layout(ids, mutual, oneWay, W, H) {
   }
   return pos;
 }
+
+/**
+ * 입체 지도 자리 잡기 (2026-12-12) — layout() 과 같은 스프링 계산을 공간(x·y·z)에서. 무작위 없음.
+ * 평면에서는 선이 다른 학생 위를 지나가 헷갈리는 반이 있어서, 돌려 보며 무리를 구분할 수 있게 했다.
+ * @returns {sid: {x, y, z}}  가운데가 (0,0,0), 가장 먼 학생이 반지름 1
+ */
+export function layout3d(ids, mutual, oneWay) {
+  const n = ids.length, pos = {};
+  if (!n) return pos;
+  /* 처음 자리: 무리끼리 붙여서 공 겉면에 고르게(피보나치 나선) */
+  const order = [], used = {};
+  groupsOf(ids, mutual).forEach((g) => g.forEach((s) => { order.push(s); used[s] = 1; }));
+  ids.forEach((s) => { if (!used[s]) order.push(s); });
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  order.forEach((s, i) => { const y = n === 1 ? 0 : 1 - (i / (n - 1)) * 2, r = Math.sqrt(Math.max(0, 1 - y * y)), a = i * ga; pos[s] = { x: Math.cos(a) * r, y, z: Math.sin(a) * r }; });
+  if (n < 3) return pos;
+  const k = 0.75 * Math.cbrt(4.19 / n);
+  const links = mutual.map(([a, b]) => [a, b, 1]).concat(oneWay.map(([a, b]) => [a, b, 0.3]));
+  const AX = ['x', 'y', 'z'];
+  for (let it = 0; it < 320; it++) {
+    const t = 0.08 * (1 - it / 320) + 0.004, d = {};
+    ids.forEach((s) => { d[s] = { x: 0, y: 0, z: 0 }; });
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = pos[ids[i]], b = pos[ids[j]]; let dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (dist < 1e-4) { dx = 1e-3 * (i + 1); dy = 1e-3 * (j + 1); dz = 1e-3; dist = Math.sqrt(dx * dx + dy * dy + dz * dz); }
+      const f = (k * k) / dist / dist;   // 방향(단위 벡터) × k²/거리
+      d[ids[i]].x += dx * f; d[ids[i]].y += dy * f; d[ids[i]].z += dz * f; d[ids[j]].x -= dx * f; d[ids[j]].y -= dy * f; d[ids[j]].z -= dz * f;
+    }
+    links.forEach(([a, b, w]) => {
+      const pa = pos[a], pb = pos[b]; if (!pa || !pb) return;
+      const dx = pa.x - pb.x, dy = pa.y - pb.y, dz = pa.z - pb.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4, f = dist / k * w;
+      AX.forEach((c, q) => { const v = [dx, dy, dz][q] * f; d[a][c] -= v; d[b][c] += v; });
+    });
+    ids.forEach((s) => {
+      const p = pos[s]; AX.forEach((c) => { d[s][c] -= p[c] * 1.1; });   // 가운데로 당김 — 이어지지 않은 무리가 멀리 달아나지 않게
+      const len = Math.sqrt(d[s].x * d[s].x + d[s].y * d[s].y + d[s].z * d[s].z) || 1e-4, m = Math.min(len, t);
+      AX.forEach((c) => { p[c] += d[s][c] / len * m; });
+    });
+  }
+  let max = 0; ids.forEach((s) => { const p = pos[s]; max = Math.max(max, Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)); });
+  if (max > 0) ids.forEach((s) => { AX.forEach((c) => { pos[s][c] /= max; }); });
+  return pos;
+}
+
+/** 공간의 한 점을 돌려서(yaw → pitch) 화면에 비춘다. k = 가까울수록 큰 배율, z = 깊이(클수록 가까움) */
+export function project(p, yaw, pitch, cx, cy, S) {
+  const cy1 = Math.cos(yaw), sy1 = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const x1 = p.x * cy1 + p.z * sy1, z1 = -p.x * sy1 + p.z * cy1, y2 = p.y * cp - z1 * sp, z2 = p.y * sp + z1 * cp;
+  const k = 3.8 / (3.8 - z2);
+  return { x: cx + x1 * S * k, y: cy + y2 * S * k, k, z: z2 };
+}
