@@ -76,3 +76,13 @@ textarea.paper { border-left: 6px solid #F6B8B8 !important; }
 @media (max-width: 480px) { .paper { font-size: 16.5px; padding-left: 14px !important; padding-right: 12px !important; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* 📱 선생님 화면 폰 다듬기 (2026-12-12) */
+/* 밑줄 글자 단추(수정·삭제·내보내기…)는 글자 높이(16px)뿐이라 손가락으로 누르기 어려웠다 → 누르는 자리를 넓힌다 */
+.tap { display: inline-flex; align-items: center; min-height: 34px; padding: 0 6px; margin: -4px -2px; border-radius: 8px; }
+.tap:active { background: rgba(0, 0, 0, .06); }
+@media (min-width: 640px) { .tap { min-height: 28px; } }
+/* 탭 줄: 스크롤 막대는 숨기고 오른쪽 끝을 흐리게 해 더 있다는 것을 알린다 */
+.tab-strip { scrollbar-width: none; }
+.tab-strip::-webkit-scrollbar { display: none; }
+@media (max-width: 639px) { .tab-strip { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; } }

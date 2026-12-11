@@ -138,7 +138,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                 <div className="space-y-2">
                   {(sv.self || []).map((q, i) => {
                     const a = avg(Object.values(res).map((r) => Number((r.self || [])[i]) || 0));
-                    return <div key={i} className="flex items-center gap-2 text-sm"><span className="w-32 sm:w-64 truncate text-gray-600" title={q}>{i + 1}. {q}</span><Bar value={a} max={5} cls={a < 3 ? 'bg-red-300' : 'bg-indigo-400'} /><span className="w-8 text-right font-bold">{fmt(a)}</span></div>;
+                    return <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-0.5 text-sm"><span className="w-full sm:w-64 sm:truncate text-gray-700 leading-snug" title={q}>{i + 1}. {q}</span><Bar value={a} max={5} cls={a < 3 ? 'bg-red-300' : 'bg-indigo-400'} /><span className="w-8 text-right font-bold">{fmt(a)}</span></div>;
                   })}
                 </div>
               </div>
@@ -175,7 +175,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm bg-white rounded-2xl border border-gray-200">
                       <thead><tr className="bg-gray-50 text-gray-500">
-                        <th className="p-2 text-left sticky left-0 bg-gray-50">달</th><th className="p-2">자기평가</th>
+                        <th className="p-2 text-left sticky left-0 bg-gray-50 whitespace-nowrap">달</th><th className="p-2 whitespace-nowrap">자기평가</th>
                         {pickItems.map((it) => <th key={it.key} className="p-2"><span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${TONE[it.tone].cls}`}>{qLabel(it)}</span></th>)}
                       </tr></thead>
                       <tbody>
@@ -183,7 +183,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
                           const mine = (allRes[m] || {})[sid];
                           return (
                             <tr key={m} className={`border-t ${m === month ? 'bg-indigo-50' : ''}`}>
-                              <td className={`p-2 font-bold sticky left-0 ${m === month ? 'bg-indigo-50' : 'bg-white'}`}>{monthLabel(m)}</td>
+                              <td className={`p-2 font-bold sticky left-0 whitespace-nowrap ${m === month ? 'bg-indigo-50' : 'bg-white'}`}>{monthLabel(m)}</td>
                               <td className="p-2 text-center">{mine ? fmt(avg(mine.self || [])) : <span className="text-gray-300">미응답</span>}</td>
                               {pickItems.map((it) => { const n = counts(m, it)[sid] || 0; return <td key={it.key} className={`p-2 text-center font-bold ${n && it.tone === 'hard' ? 'text-red-600' : n && it.tone === 'care' ? 'text-amber-600' : ''}`}>{n || '·'}</td>; })}
                             </tr>
@@ -224,7 +224,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
               {respondents.length === 0 && <p className="text-gray-400 font-bold">아직 응답이 없어요.</p>}
               {respondents.sort((a, b) => nm(a).localeCompare(nm(b), 'ko')).map((r) => (
                 <details key={r} className="p-4 rounded-2xl bg-white border border-gray-200">
-                  <summary className="font-bold cursor-pointer">{nm(r)} <span className="text-xs text-gray-400 font-normal">자기평가 {fmt(avg(res[r].self || []))} · {String(res[r].at || '').slice(0, 10)}</span></summary>
+                  <summary className="font-bold cursor-pointer py-2 -my-2">{nm(r)} <span className="text-xs text-gray-400 font-normal">자기평가 {fmt(avg(res[r].self || []))} · {String(res[r].at || '').slice(0, 10)}</span></summary>
                   <div className="mt-3 space-y-2 text-sm">
                     {(sv.blocks || []).flatMap((b) => b.items).map((it) => (
                       <div key={it.id}><p className="text-gray-500 text-xs">{qText(it)}</p><p className="text-gray-800">{it.type === 'pick' ? (res[r][it.id] || []).map((id) => nm(id) + (hasKinds(it) && KINDS[(res[r][it.id + 'k'] || {})[id]] ? ' (' + KINDS[res[r][it.id + 'k'][id]].short + ')' : '')).join(', ') || '-' : (res[r][it.id] || '-')}</p></div>
@@ -235,7 +235,7 @@ function SurveyAdmin({ callAPI, alertMsg, students }) {
             </div>
           )}
 
-          <div className="flex justify-end"><button type="button" onClick={wipe} className="text-xs font-bold text-red-400 hover:text-red-600 hover:underline">🗑 {monthLabel(month)} 설문·응답 지우기</button></div>
+          <div className="flex justify-end"><button type="button" onClick={wipe} className="tap text-xs font-bold text-red-500 hover:text-red-600 hover:underline">🗑 {monthLabel(month)} 설문·응답 지우기</button></div>
         </>
       )}
 

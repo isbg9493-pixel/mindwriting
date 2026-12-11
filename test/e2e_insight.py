@@ -54,6 +54,9 @@ async def main():
         assert await te.get_by_text('아직 응답을 받는 중이에요').count() == 1, '진행 중 안내'
         assert await te.locator('#sociomap [data-node]').count() == 19, '이름표 19개'
         # 🧊 입체가 기본: 끌면 돌아가고(이름표 자리가 바뀜), 끌다 놓은 것은 누르기로 치지 않음, 평면으로 바꿀 수 있음
+        if os.environ.get('PHONE'):   # 폰은 평면부터 — 입체로 바꿔서 같은 점검
+            assert await te.locator('#sociomap svg[role=img]').get_attribute('data-mode') == '2d'
+            await te.get_by_role('button', name='🧊 입체').click()
         assert await te.locator('#sociomap svg[role=img]').get_attribute('data-mode') == '3d'
         tr0 = await te.locator('[data-node="s01"]').get_attribute('transform')
         await te.locator('#sociomap svg[role=img]').scroll_into_view_if_needed()

@@ -6,7 +6,13 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { analyze, layout, layout3d, project } from '../lib/surveyAnalysis.js';
 import { monthLabel, NONE, TONE, KINDS, hasKinds } from '../lib/surveyTemplate.js';
 
-const W = 960, H = 620;
+/* 지도 크기: 넓은 화면 960×620(가로), 📱 폰 400×560(세로 — 가로 그림을 폰 너비에 줄이면 이름이 5px 로 작아져 못 읽는다). 인쇄는 늘 가로 */
+const WIDE = [960, 620], TALL = [400, 560];
+function useNarrow() {
+  const [n, setN] = useState(typeof window !== 'undefined' && window.innerWidth < 640);
+  useEffect(() => { const f = () => setN(window.innerWidth < 640); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+  return n;
+}
 const f1 = (n) => (n ? n.toFixed(1) : '-');
 /* 지도에 겹쳐 볼 수 있는 선 — 같이 논 친구는 늘 바탕에 */
 /* 색으로 긍정·부정을 가른다(2026-12-12): 긍정 = 초록·파랑 계열, 부정 = 갈색·주황·빨강 계열(2-4 어색·불편은 갈색 — 누가 잘못했다는 지목이 아니라서 가장 순한 색). 색만으로 헷갈리지 않게 선 모양(점선 간격)도 서로 다르다 */
@@ -37,11 +43,13 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   const names = useMemo(() => { const m = {}; (students || []).forEach((s) => { m[s.id] = s.name; }); return m; }, [students]);
   const nm = (id) => names[id] || '(지운 학생)';
   const A = useMemo(() => analyze(sv, res, prev, students), [sv, res, prev, students]);
-  const pos = useMemo(() => layout(A.ids, A.mutual, A.oneWay, W, H), [A]);
+  const [printing, setPrinting] = useState(null);   // 🖨️ 인쇄 창(열어 둔 새 창). 인쇄용은 평면 지도로 다시 그린 뒤 그 모습을 옮긴다
+  const narrow = useNarrow() && !printing;
+  const [W, H] = narrow ? TALL : WIDE;
+  const pos = useMemo(() => layout(A.ids, A.mutual, A.oneWay, W, H), [A, W, H]);
   /* 🧊 입체: 자리는 한 번 계산해 두고, 돌리는 각도(rot)만 바꿔 다시 비춘다 */
   const pos3 = useMemo(() => layout3d(A.ids, A.mutual, A.oneWay), [A]);
-  const [mode, setMode] = useState('3d');
-  const [printing, setPrinting] = useState(null);   // 🖨️ 인쇄 창(열어 둔 새 창). 인쇄용은 평면 지도로 다시 그린 뒤 그 모습을 옮긴다
+  const [mode, setMode] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? '2d' : '3d'));   // 📱 폰은 평면부터(좁은 화면에서 입체는 이름표가 겹친다) — 입체로 바꿔 볼 수는 있다
   const [rot, setRot] = useState({ a: 0.6, b: -0.32 });
   const [spin, setSpin] = useState(false);
   const drag = useRef(null);
@@ -137,7 +145,7 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
   /* 이름표 크기: 많이 골린 학생일수록 크게 */
   const is3 = mode === '3d' && !printing;
   /* 화면 자리 P[i] = {x, y, k(배율), z(깊이)} — 평면이면 k=1 */
-  const P = {}; A.ids.forEach((i) => { if (is3) { const q = project(pos3[i], rot.a, rot.b, W / 2, H / 2, 236); q.x = W / 2 + (q.x - W / 2) * 1.5; P[i] = q; } else P[i] = { x: pos[i].x, y: pos[i].y, k: 1, z: 0 }; });   // 그림이 가로로 길어서 입체는 가로로 1.5배 펼친다
+  const P = {}; A.ids.forEach((i) => { if (is3) { const q = project(pos3[i], rot.a, rot.b, W / 2, H / 2, narrow ? 150 : 236); q.x = W / 2 + (q.x - W / 2) * (narrow ? 1 : 1.5); P[i] = q; } else P[i] = { x: pos[i].x, y: pos[i].y, k: 1, z: 0 }; });   // 그림이 가로로 길어서 입체는 가로로 1.5배 펼친다
   const box = (i) => { const s = (0.86 + ((A.recv.play[i] || 0) / maxIn) * 0.42) * P[i].k; return { s, w: Math.max(54, nm(i).length * 15 + 18) * s, h: 28 * s }; };
   const near = (i) => (is3 ? Math.max(0, Math.min(1, (P[i].z + 1) / 2)) : 1);   // 0 = 가장 멀리, 1 = 가장 가까이
   /* 그림 테두리: 평면은 학생들이 놓인 자리에 맞춰 잘라 빈 곳을 줄이고, 입체는 돌려도 흔들리지 않게 고정 */
@@ -199,7 +207,7 @@ function SurveyInsight({ sv, res, prev, month, prevMonth, students }) {
           {LAYERS.filter((l) => layers[l.k]).map((l) => <span key={l.k} className="inline-flex items-center gap-1.5"><svg width="30" height="8"><line x1="1" y1="4" x2="22" y2="4" stroke={l.color} strokeWidth="2.6" strokeDasharray={l.dash} /><path d="M22 0.5 L29 4 L22 7.5 Z" fill={l.color} /></svg>{l.label}</span>)}
         </p>}
         <div className="overflow-x-auto rounded-xl bg-[#f6f7fb] border border-gray-100">
-          <svg viewBox={vb.join(' ')} className="w-full min-w-[640px]" style={{ maxHeight: '78vh', touchAction: is3 ? 'none' : 'auto', cursor: is3 ? 'grab' : 'default', userSelect: 'none' }} data-mode={mode}
+          <svg viewBox={vb.join(' ')} className={narrow ? 'w-full' : 'w-full min-w-[640px]'} style={{ maxHeight: narrow ? 'none' : '78vh', touchAction: is3 ? 'none' : 'auto', cursor: is3 ? 'grab' : 'default', userSelect: 'none' }} data-mode={mode}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onPointerCancel={onUp} role="img" aria-label={monthLabel(month) + ' 교우관계 지도'}>
             <defs>
               {[['play', C.play]].concat(LAYERS.map((l) => [l.k, l.color])).map(([id, c]) => <marker key={id} id={'ah-' + id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill={c} /></marker>)}

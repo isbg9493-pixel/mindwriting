@@ -61,6 +61,9 @@ function NotificationBell({ items, th, onDelete, onClear }) {
 
 function DateSelector({ selectedDate, onSelectDate, writingDates, th }) {
   const [showFullCalendar, setShowFullCalendar] = useState(false);
+  // 📱 폰에서는 14일 띠가 화면보다 길다 — 고른 날(맨 끝)이 보이게 끝까지 밀어 둔다(예전엔 2주 전 날짜만 보이고 오늘이 화면 밖이었다)
+  const strip = useRef(null);
+  useEffect(() => { const el = strip.current; if (el) el.scrollLeft = el.scrollWidth; }, [selectedDate]);
 
   const weekDays = useMemo(() => {
     const end = parseYMD(selectedDate);
@@ -83,13 +86,13 @@ function DateSelector({ selectedDate, onSelectDate, writingDates, th }) {
         <button
           type="button"
           onClick={() => setShowFullCalendar(!showFullCalendar)}
-          className="text-xs font-bold text-gray-400 hover:text-gray-700 flex items-center gap-1"
+          className="text-xs font-bold text-gray-500 hover:text-gray-700 flex items-center gap-1 px-2 py-2 -my-2 -mr-2 min-h-[36px]"
         >
           {showFullCalendar ? '접기 ▲' : '전체 캘린더 ▾'}
         </button>
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div ref={strip} className="flex gap-1.5 overflow-x-auto pb-1" data-datestrip>
         {weekDays.map((d, idx) => {
           const dStr = fmtDate(d);
           const isSelected = dStr === selectedDate;
@@ -106,7 +109,7 @@ function DateSelector({ selectedDate, onSelectDate, writingDates, th }) {
                 'hover:bg-gray-100 text-gray-600'
               }`}
             >
-              <span className="text-[10px] font-bold opacity-70">{weekdayLabels[d.getDay()]}</span>
+              <span className="text-[11px] font-bold opacity-80">{weekdayLabels[d.getDay()]}</span>
               <span className="text-sm font-bold">{d.getDate()}</span>
               <span className={`w-1.5 h-1.5 rounded-full ${hasWriting ? (isSelected ? 'bg-white' : 'bg-red-400') : 'bg-transparent'}`}></span>
             </button>

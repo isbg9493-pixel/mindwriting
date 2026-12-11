@@ -82,10 +82,10 @@ function YearManager({ viewYear, onChangeYear, alertMsg }) {
               {viewYear === y && <span className="text-xs font-bold bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full">지금 보는 중</span>}
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 [&>button]:whitespace-nowrap">
-              {viewYear !== y && <button type="button" onClick={() => onChangeYear(y)} className="text-xs font-bold text-gray-500 hover:underline">이 학년도 보기</button>}
-              {meta.currentYear !== y && <button type="button" onClick={() => makeCurrent(y)} className="text-xs font-bold text-emerald-600 hover:underline">학생 로그인 학년도로 지정</button>}
-              <button type="button" disabled={busy} onClick={() => exportYear(y)} className="text-xs font-bold text-sky-600 hover:underline">📦 내보내기</button>
-              {meta.currentYear !== y && <button type="button" disabled={busy} onClick={() => purgeYear(y)} className="text-xs font-bold text-red-500 hover:underline">🗑️ 지우기</button>}
+              {viewYear !== y && <button type="button" onClick={() => onChangeYear(y)} className="tap text-xs font-bold text-gray-500 hover:underline">이 학년도 보기</button>}
+              {meta.currentYear !== y && <button type="button" onClick={() => makeCurrent(y)} className="tap text-xs font-bold text-emerald-600 hover:underline">학생 로그인 학년도로 지정</button>}
+              <button type="button" disabled={busy} onClick={() => exportYear(y)} className="tap text-xs font-bold text-sky-600 hover:underline">📦 내보내기</button>
+              {meta.currentYear !== y && <button type="button" disabled={busy} onClick={() => purgeYear(y)} className="tap text-xs font-bold text-red-500 hover:underline">🗑️ 지우기</button>}
             </div>
           </div>
         ))}
@@ -128,7 +128,7 @@ function MoodCommentBox({ studentId, date, initialComment, callAPI, onSaved, th 
     return hasComment ? (
       <div className="mt-2 p-3 rounded-lg bg-indigo-50 border border-indigo-100 flex justify-between items-start gap-2">
         <p className="text-xs text-indigo-800 flex-1 leading-relaxed"><span className="font-bold">💬 남긴 댓글:</span> {initialComment}</p>
-        <button type="button" onClick={() => setEditing(true)} className="text-xs font-bold text-indigo-400 hover:text-indigo-600 hover:underline flex-shrink-0">수정</button>
+        <button type="button" onClick={() => setEditing(true)} className="tap text-xs font-bold text-indigo-400 hover:text-indigo-600 hover:underline flex-shrink-0">수정</button>
       </div>
     ) : (
       <button type="button" onClick={() => setEditing(true)} className="mt-2 text-xs font-bold text-gray-400 hover:text-gray-600 hover:underline">+ 댓글 달기 (선택)</button>
@@ -184,7 +184,7 @@ function WritingCommentBox({ writingId, initialComment, callAPI, onSaved }) {
           <p className="text-xs font-bold text-indigo-500 mb-1">💬 남긴 댓글</p>
           <p className="text-sm text-indigo-900 whitespace-pre-wrap">{initialComment}</p>
         </div>
-        <button type="button" onClick={() => setEditing(true)} className="text-xs font-bold text-indigo-400 hover:text-indigo-600 hover:underline flex-shrink-0">수정</button>
+        <button type="button" onClick={() => setEditing(true)} className="tap text-xs font-bold text-indigo-400 hover:text-indigo-600 hover:underline flex-shrink-0">수정</button>
       </div>
     ) : (
       <button type="button" onClick={() => setEditing(true)} className="text-sm font-bold text-gray-400 hover:text-gray-600 hover:underline">+ 이 글에 댓글 달기</button>
@@ -381,6 +381,9 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
   }, [data, wallSeen]);
   useEffect(() => { callAPI('getWallSeen').then(v => setWallSeen(v || '')); }, []);
   useEffect(() => { if (activeTab === 'wall') setWallSeen(new Date().toISOString()); }, [activeTab]);
+  // 📱 탭 줄이 화면보다 길다 — 고른 탭이 늘 보이게 옆으로 밀어 준다
+  const tabsRef = useRef(null);
+  useEffect(() => { const box = tabsRef.current, on = box && box.querySelector('[data-tab=on]'); if (on) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2); }, [activeTab]);
 
   const writingDates = useMemo(() => {
     const set = new Set();
@@ -549,16 +552,17 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
           )}
           {!viewYear && <p className="text-sm font-bold text-red-500">아직 학년도가 없어요. "선생님 설정" 탭에서 학년도를 먼저 만들어주세요.</p>}
         </div>
-        <DateSelector selectedDate={selectedDate} onSelectDate={setSelectedDate} writingDates={writingDates} th={th} />
+        {/* 📱 날짜와 상관없는 탭(담벼락·설문·설정)에서는 폰에서 날짜 고르기를 접어 화면을 아낀다 */}
+        <div className={['wall', 'survey', 'settings'].indexOf(activeTab) >= 0 ? 'hidden sm:block' : ''}><DateSelector selectedDate={selectedDate} onSelectDate={setSelectedDate} writingDates={writingDates} th={th} /></div>
       </div>
       
-      <div className="flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
-        <button onClick={()=>setActiveTab('moods')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>😊 마음</button>
-        <button onClick={()=>setActiveTab('writings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>📝 글 모아보기</button>
-        <button onClick={()=>setActiveTab('vocabReading')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해·수준</button>
-        <button onClick={()=>{ setWallFocus(null); setActiveTab('wall'); }} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='wall'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>담벼락</button>
-        <button onClick={()=>setActiveTab('survey')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
-        <button onClick={()=>setActiveTab('settings')} className={`px-3 sm:px-4 py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
+      <div ref={tabsRef} data-tabs className="tab-strip flex gap-1 sm:gap-2 mb-4 sm:mb-6 border-b-2 border-gray-200 pb-2 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
+        <button onClick={()=>setActiveTab('moods')} data-tab={activeTab==='moods' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='moods'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>😊 마음</button>
+        <button onClick={()=>setActiveTab('writings')} data-tab={activeTab==='writings' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='writings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>📝 글 모아보기</button>
+        <button onClick={()=>setActiveTab('vocabReading')} data-tab={activeTab==='vocabReading' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='vocabReading'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>어휘·독해·수준</button>
+        <button onClick={()=>{ setWallFocus(null); setActiveTab('wall'); }} data-tab={activeTab==='wall' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='wall'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>담벼락</button>
+        <button onClick={()=>setActiveTab('survey')} data-tab={activeTab==='survey' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='survey'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>학급살이 설문</button>
+        <button onClick={()=>setActiveTab('settings')} data-tab={activeTab==='settings' ? 'on' : undefined} className={`px-3 sm:px-4 py-2.5 sm:py-2 font-bold rounded-t-xl transition-colors whitespace-nowrap flex-shrink-0 text-sm sm:text-base ${activeTab==='settings'?`${th.primary} text-white`:'text-gray-500 hover:bg-gray-100'}`}>선생님 설정</button>
       </div>
 
       <div className={`p-3 sm:p-6 rounded-3xl shadow-lg bg-white`}>
@@ -765,8 +769,8 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
                             {item.tips && <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap">💡 {item.tips}</p>}
                           </div>
                           <div className="flex gap-2 flex-shrink-0">
-                            <button onClick={() => startEditTopic(item)} className="text-xs font-bold text-gray-400 hover:text-gray-700 hover:underline">수정</button>
-                            <button onClick={() => handleDeleteTopic(item.id)} className="text-xs font-bold text-red-400 hover:text-red-600 hover:underline">삭제</button>
+                            <button onClick={() => startEditTopic(item)} className="tap text-xs font-bold text-gray-400 hover:text-gray-700 hover:underline">수정</button>
+                            <button onClick={() => handleDeleteTopic(item.id)} className="tap text-xs font-bold text-red-400 hover:text-red-600 hover:underline">삭제</button>
                           </div>
                         </div>
                       )}
@@ -782,14 +786,14 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
               {students.length === 0 ? (
                 <p className="text-center text-gray-400 py-4 text-sm font-bold">등록된 학생이 없어요.</p>
               ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-2 max-h-[26rem] sm:max-h-72 overflow-y-auto pr-1 custom-scrollbar">
                   {students.map(s => (
-                    <div key={s?.id || Math.random()} className="flex justify-between items-center p-3 bg-white rounded-xl border border-gray-200">
-                      <span className="font-bold text-gray-700">{s?.name || '이름없음'} <span className="text-xs text-gray-400 font-normal">({s?.id})</span></span>
-                      <div className="flex items-center gap-3">
-                        <button type="button" onClick={() => handleRenameStudent(s?.id, s?.name)} className="text-xs font-bold text-gray-500 hover:text-gray-800 hover:underline">이름 수정</button>
-                        <button type="button" onClick={() => handleResetStudentPassword(s?.id, s?.name)} className="text-xs font-bold text-blue-500 hover:text-blue-700 hover:underline">비밀번호 초기화</button>
-                        <button type="button" onClick={() => handleDeleteStudent(s?.id, s?.name)} className="text-xs font-bold text-red-500 hover:text-red-700 hover:underline">계정·데이터 삭제</button>
+                    <div key={s?.id || Math.random()} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-3 bg-white rounded-xl border border-gray-200">
+                      <span className="font-bold text-gray-700">{s?.name || '이름없음'} <span className="text-xs text-gray-500 font-normal">({s?.id})</span></span>
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-3 [&>button]:whitespace-nowrap">
+                        <button type="button" onClick={() => handleRenameStudent(s?.id, s?.name)} className="tap text-xs font-bold text-gray-500 hover:text-gray-800 hover:underline">이름 수정</button>
+                        <button type="button" onClick={() => handleResetStudentPassword(s?.id, s?.name)} className="tap text-xs font-bold text-blue-500 hover:text-blue-700 hover:underline">비밀번호 초기화</button>
+                        <button type="button" onClick={() => handleDeleteStudent(s?.id, s?.name)} className="tap text-xs font-bold text-red-500 hover:text-red-700 hover:underline">계정·데이터 삭제</button>
                       </div>
                     </div>
                   ))}
@@ -800,9 +804,9 @@ function TeacherDashboard({ viewYear, onChangeYear, getMeta, callAPI, teacherSet
             <h3 className="text-xl font-bold mb-4">🔒 선생님 비밀번호 변경</h3>
             <div className="p-6 rounded-2xl bg-gray-50 border border-gray-200">
               <label className="block text-sm font-bold text-gray-800 mb-2">새로운 비밀번호 입력</label>
-              <div className="flex gap-3">
-                <input type="text" placeholder="새로운 비밀번호를 입력해주세요" value={newPassword} onChange={e=>setNewPassword(e.target.value)} className="flex-1 p-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-gray-400" />
-                <button onClick={handlePasswordChange} className="px-6 py-3 rounded-xl bg-gray-800 text-white font-bold hover:bg-gray-900">비밀번호 변경</button>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input type="text" placeholder="새로운 비밀번호를 입력해주세요" value={newPassword} onChange={e=>setNewPassword(e.target.value)} className="sm:flex-1 min-w-0 w-full p-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-gray-400" />
+                <button onClick={handlePasswordChange} className="px-6 py-3 rounded-xl bg-gray-800 text-white font-bold hover:bg-gray-900 whitespace-nowrap flex-shrink-0">비밀번호 변경</button>
               </div>
             </div>
           </div>

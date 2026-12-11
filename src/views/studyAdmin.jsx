@@ -186,7 +186,7 @@ function StudyAdmin({ callAPI, alertMsg, students, selectedDate: pickedDate }) {
       {preview && <Preview {...preview} onClose={() => setPreview(null)} />}
       {logs.reading.some((l) => l.summary) && (
         <details className="rounded-2xl bg-white border border-gray-200 p-4" data-summaries open>
-          <summary className="font-bold text-gray-800 cursor-pointer select-none">✍️ 독해 한 문장 요약 <span className="text-xs text-gray-400 font-bold">{logs.reading.filter((l) => l.summary).length}명 · 채점하지 않아요</span></summary>
+          <summary className="font-bold text-gray-800 cursor-pointer select-none py-2 -my-2">✍️ 독해 한 문장 요약 <span className="text-xs text-gray-400 font-bold">{logs.reading.filter((l) => l.summary).length}명 · 채점하지 않아요</span></summary>
           <ul className="mt-3 space-y-1.5 text-sm">
             {students.map((s) => { const l = logs.reading.find((x) => x.userId === s.id); return l && l.summary ? <li key={s.id} className="flex gap-2"><b className="flex-shrink-0 w-16 truncate text-gray-600">{s.name}</b><span className="text-gray-800">{l.summary}</span></li> : null; })}
           </ul>
@@ -223,7 +223,7 @@ function StudyAdmin({ callAPI, alertMsg, students, selectedDate: pickedDate }) {
                     <td className="sticky left-0 bg-white p-2 border-b font-bold text-gray-700 whitespace-nowrap">{s.name}</td>
                     <td className="p-2 border-b whitespace-nowrap">
                       <LevelBadge lv={eff} />
-                      <select value={lv.manual || ''} onChange={(e) => setManual(s.id, e.target.value)} className="ml-1 text-xs p-1 rounded border border-gray-200 bg-white">
+                      <select value={lv.manual || ''} onChange={(e) => setManual(s.id, e.target.value)} className="ml-1 text-xs px-1 py-1.5 rounded border border-gray-200 bg-white">
                         <option value="">자동({LEVEL_LABEL[lv.auto || 'mid']})</option>
                         {LEVELS.map((x) => <option key={x} value={x}>{LEVEL_LABEL[x]} 고정</option>)}
                       </select>

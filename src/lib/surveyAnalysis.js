@@ -146,7 +146,7 @@ export function layout(ids, mutual, oneWay, W, H) {
       d[a].x -= dx / dist * f; d[a].y -= dy / dist * f; d[b].x += dx / dist * f; d[b].y += dy / dist * f;
     });
     ids.forEach((s) => {
-      const p = pos[s]; d[s].x += (cx - p.x) * 1.0; d[s].y += (cy - p.y) * 1.9;   // 가운데로 당김(세로를 더 세게 — 그림이 가로로 길어서). 약하면 이어지지 않은 무리들이 벽에 붙는다
+      const p = pos[s]; d[s].x += (cx - p.x) * (W >= H ? 1.0 : 1.9); d[s].y += (cy - p.y) * (W >= H ? 1.9 : 1.0);   // 가운데로 당김(짧은 쪽을 더 세게 — 가로 그림은 세로를, 📱 세로 그림은 가로를). 약하면 이어지지 않은 무리들이 벽에 붙는다
       const len = Math.sqrt(d[s].x * d[s].x + d[s].y * d[s].y) || 0.01, m = Math.min(len, t);
       p.x = Math.min(W - 46, Math.max(46, p.x + d[s].x / len * m)); p.y = Math.min(H - 34, Math.max(34, p.y + d[s].y / len * m));
     });

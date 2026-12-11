@@ -385,7 +385,7 @@ export function WritingBoard({ students, allWritings, allMoods, viewYear, date, 
             return (
               <div key={s.id} id={'wt-' + s.id}
                 className={`relative rounded-2xl p-3 border-2 transition-all ${mine.length ? (wait ? 'bg-orange-50/60 border-orange-200' : 'bg-indigo-50/60 border-indigo-200') : 'bg-gray-50 border-dashed border-gray-200'} ${dim ? 'opacity-25' : ''}`}>
-                <button type="button" onClick={() => setOpen({ sid: s.id })} className="w-full text-left">
+                <button type="button" onClick={() => setOpen({ sid: s.id })} className="w-full text-left py-1.5 -my-1.5">
                   <span className={`font-black text-base ${mine.length ? 'text-gray-800' : 'text-gray-400'}`}>{s.name}</span>
                   <span className="ml-1 text-xs font-bold text-gray-400">{mine.length ? mine.length + '편' : '아직'}</span>
                   {bell && <span className="absolute top-2 right-2 text-sm">🔔</span>}
